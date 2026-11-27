@@ -39,6 +39,7 @@ def create(store, destination, cancel=None, progress=None):
         with store.connection() as db, closing(sqlite3.connect(snapshot)) as out:
             db.backup(out, pages=256, progress=lambda *_: backup.check_cancel(cancel))
         files = {'profile/library.sqlite': snapshot}
+        backup.drop_missing_artwork(snapshot, store.cache)
         with closing(sqlite3.connect(snapshot)) as db:
             db.row_factory = sqlite3.Row
             roots = {r['id']: r['path'] for r in db.execute('SELECT * FROM library_roots')}
@@ -159,7 +160,7 @@ def restore(path, destination, cancel=None, progress=None):
         for name in manifest['roots'].values():
             staging.joinpath(*safe_name(name).parts).mkdir(parents=True, exist_ok=True)
         backup.validate_database(profile / 'library.sqlite', profile, cancel)
-        restored = Store(profile)
+        restored = Store(profile, backup_before_upgrade=False)
         with restored.connection() as db:
             roots = {str(r[0]) for r in db.execute('SELECT id FROM library_roots')}
             ids = {str(r[0]) for r in db.execute('SELECT id FROM tracks')}

@@ -1,13 +1,10 @@
 import io
-import json
 import time
-from pathlib import Path
 from threading import Event
 
 import httpx
 import pytest
 from PIL import Image
-from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QTextBrowser
 

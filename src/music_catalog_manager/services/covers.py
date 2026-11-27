@@ -3,7 +3,7 @@ import hashlib
 import uuid
 
 from music_catalog_manager.services.artwork import validate_image
-from music_catalog_manager.services.musicbrainz import Cancelled
+from music_catalog_manager.services.musicbrainz import Cancelled, credit_name
 
 
 def search(client, artist, album, progress=None, limit=8):
@@ -32,7 +32,7 @@ def search(client, artist, album, progress=None, limit=8):
             if digest in seen:
                 continue
             seen.add(digest)
-            credit = ''.join(x.get('name', x.get('artist', {}).get('name', '')) + x.get('joinphrase', '') for x in release.get('artist-credit', []))
+            credit = credit_name(release.get('artist-credit', []))
             candidates.append(dict(data=data, release_id=release['id'], album=release.get('title', album),
                 artist=credit or artist, date=release.get('date', ''), country=release.get('country', ''),
                 source='Cover Art Archive', url=f"https://musicbrainz.org/release/{release['id']}"))

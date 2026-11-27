@@ -1,4 +1,4 @@
-from PySide6.QtCore import QAbstractTableModel, QCoreApplication, QModelIndex, QSortFilterProxyModel, QIdentityProxyModel, Signal, Qt
+from PySide6.QtCore import QAbstractTableModel, QCoreApplication, QModelIndex, QIdentityProxyModel, Signal, Qt
 from PySide6.QtGui import QColor
 from music_catalog_manager.database.store import FIELDS
 
@@ -7,7 +7,8 @@ def tr(text):
 
 LABELS = dict(zip(FIELDS, ('Title', 'Artist', 'Album', 'Album artist', 'Genre', 'Date', 'Track number', 'Disc number', 'Composer', 'Comment')))
 COLUMNS = [('title', 'Title'), ('artist', 'Artist'), ('album', 'Album'), ('date', 'Date'), ('genre', 'Genre'),
-           ('duration', 'Duration'), ('format', 'Format'), ('path', 'Location'), ('status', 'Tag status'), ('tracknumber', 'Track number'), ('discnumber', 'Disc number')]
+           ('duration', 'Duration'), ('format', 'Format'), ('path', 'Location'), ('status', 'Tag status'), ('tracknumber', 'Track number'), ('discnumber', 'Disc number'),
+           ('favorite', 'Favorite'), ('plays', 'Plays')]
 
 
 class TrackModel(QAbstractTableModel):
@@ -46,10 +47,16 @@ class TrackModel(QAbstractTableModel):
                     return 0
             if key == 'duration':
                 return row['duration'] or 0
+            if key in ('favorite', 'plays'):
+                return row.get(key) or 0
             return str(row['tags'].get(key, row.get(key, ''))).casefold()
         if role == Qt.ForegroundRole and not row['available']:
             return QColor('#a86565')
         if role == Qt.DisplayRole:
+            if key == 'favorite':
+                return '★' if row.get('favorite') else ''
+            if key == 'plays':
+                return str(row.get('plays') or 0)
             if key == 'duration':
                 seconds = int(row['duration'] or 0)
                 return f'{seconds // 60}:{seconds % 60:02}'
@@ -62,29 +69,6 @@ class TrackModel(QAbstractTableModel):
                     return tr('Missing tags')
                 return tr('Complete')
             return row['tags'].get(key, row.get(key, ''))
-
-
-class Filter(QSortFilterProxyModel):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.query = ''
-        self.filters = {}
-        self.duplicates = False
-        self.hashes = set()
-        self.setSortRole(Qt.UserRole)
-
-    def filterAcceptsRow(self, row, parent):
-        record = self.sourceModel().rows[row]
-        if self.duplicates and (not record.get('sha256') or record['sha256'] not in self.hashes):
-            return False
-        text = ' '.join(str(v) for v in record['tags'].values()) + ' ' + record['path']
-        if self.query not in text.casefold():
-            return False
-        for key, value in self.filters.items():
-            actual = record['tags'].get(key, record.get(key, ''))
-            if value and str(actual).casefold() != value.casefold():
-                return False
-        return True
 
 
 class LibraryProxy(QIdentityProxyModel):

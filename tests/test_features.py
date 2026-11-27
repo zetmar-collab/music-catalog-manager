@@ -1,6 +1,5 @@
 import json
 import math
-import sqlite3
 import struct
 import time
 import wave
@@ -42,14 +41,15 @@ def test_migrate_v1_preserves_library_and_legacy_undo(tmp_path):
     rows = seed(store)
     store.edit([rows[0]['id']], {'title': 'legacy'})
     with store.connection() as db:
-        db.executescript('''DROP INDEX history_operation; ALTER TABLE operation_history DROP COLUMN operation_id;
+        db.executescript('''DROP TABLE plays; ALTER TABLE tracks DROP COLUMN favorite;
+            DROP INDEX history_operation; ALTER TABLE operation_history DROP COLUMN operation_id;
             DROP TABLE playlist_tracks; DROP TABLE playlists; DROP TABLE audio_backups; PRAGMA user_version=1;''')
     upgraded = Store(tmp_path)
     assert len(upgraded.tracks()) == 3
     assert upgraded.undo()
     assert upgraded.track(rows[0]['id'])['tags']['title'] == 'Title 000000'
     with upgraded.connection() as db:
-        assert db.execute('PRAGMA user_version').fetchone()[0] == 2
+        assert db.execute('PRAGMA user_version').fetchone()[0] == 3
 
 
 def test_group_undo_survives_restart_and_keeps_earlier_edit(tmp_path):

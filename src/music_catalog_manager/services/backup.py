@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -39,61 +40,52 @@ def describe(path):
 
 
 def validate_database(candidate, staging, cancel=None):
-    """Validate against an independently created schema before opening as a Store."""
-    from music_catalog_manager.database.store import Store
-    with tempfile.TemporaryDirectory(dir=staging) as reference_folder:
-        reference = Store(reference_folder)
-        with closing(sqlite3.connect(candidate)) as db, reference.connection() as expected:
-            if cancel is not None:
-                db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
-            version = db.execute('PRAGMA user_version').fetchone()[0]
-            if version not in (1, 2) or db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                raise ValueError('Invalid SQLite database')
-            objects = db.execute("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
-            expected_objects = {(r['type'], r['name']) for r in expected.execute("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
-            if version == 1:
-                expected_objects -= {('table', n) for n in ('playlists', 'playlist_tracks', 'audio_backups')}
-                expected_objects.discard(('index', 'history_operation'))
-            if set(objects) != expected_objects:
-                raise ValueError('Invalid database structure')
-            for kind, name in expected_objects:
-                import re
-                def canonical(sql):
-                    return re.sub(r'\s+', '', sql or '').replace('"', '').replace('[', '').replace(']', '').casefold()
-                actual_sql = db.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0]
-                expected_sql = expected.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0]
-                if version == 1 and name == 'operation_history':
-                    expected_sql = re.sub(r',\s*operation_id\s+TEXT', '', expected_sql, flags=re.I)
-                if canonical(actual_sql) != canonical(expected_sql):
-                    raise ValueError('Invalid database columns or constraints: ' + name)
-                check = 'table_info' if kind == 'table' else 'index_info'
-                wanted = [tuple(r) for r in expected.execute(f'PRAGMA {check}("{name}")')]
-                if version == 1 and name == 'operation_history':
-                    wanted = [r for r in wanted if r[1] != 'operation_id']
-                if db.execute(f'PRAGMA {check}("{name}")').fetchall() != wanted:
-                    raise ValueError('Invalid database columns or indexes: ' + name)
-                if kind == 'table':
-                    for pragma in ('foreign_key_list', 'index_list'):
-                        wanted = [tuple(r) for r in expected.execute(f'PRAGMA {pragma}("{name}")')]
-                        if version == 1 and pragma == 'index_list':
-                            wanted = [r for r in wanted if r[1] != 'history_operation']
-                        actual = db.execute(f'PRAGMA {pragma}("{name}")').fetchall()
-                        # Index sequence numbers can change after dropping an index.
-                        if {r[1:] for r in actual} != {r[1:] for r in wanted}:
-                            raise ValueError('Invalid database constraints: ' + name)
-            if db.execute('PRAGMA foreign_key_check').fetchone():
-                raise ValueError('Invalid foreign key references')
-            for table, fields in {'tracks': ('tags',), 'settings': ('value',),
-                                  'operation_history': ('before_data', 'after_data'), 'scan_jobs': ('stats',)}.items():
-                for field in fields:
-                    for row in db.execute(f'SELECT {field} FROM {table} WHERE {field} IS NOT NULL'):
-                        check_cancel(cancel)
-                        value = json.loads(row[0])
-                        if table == 'tracks' and (not isinstance(value, dict) or any(not isinstance(v, str) for v in value.values())):
-                            raise ValueError('Invalid track tags')
-            for row in db.execute('SELECT path FROM artwork'):
-                if Path(row[0]).name != row[0] or not (staging / 'artwork' / row[0]).is_file():
-                    raise ValueError('Invalid artwork reference')
+    """Compare with a reference schema built by the same migration steps for the candidate's version."""
+    from music_catalog_manager.database.store import SCHEMA_VERSION, apply_migrations
+    with closing(sqlite3.connect(candidate)) as db, closing(sqlite3.connect(':memory:')) as expected:
+        if cancel is not None:
+            db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if not 1 <= version <= SCHEMA_VERSION or db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise ValueError('Invalid SQLite database')
+        apply_migrations(expected, 0, version)
+        objects = db.execute("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
+        expected_objects = {tuple(r) for r in expected.execute("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
+        if {tuple(r) for r in objects} != expected_objects or len(objects) != len(expected_objects):
+            raise ValueError('Invalid database structure')
+        for kind, name in expected_objects:
+            actual_sql = db.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0]
+            expected_sql = expected.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0]
+            if canonical(actual_sql) != canonical(expected_sql):
+                raise ValueError('Invalid database columns or constraints: ' + name)
+            check = 'table_info' if kind == 'table' else 'index_info'
+            wanted = [tuple(r) for r in expected.execute(f'PRAGMA {check}("{name}")')]
+            if [tuple(r) for r in db.execute(f'PRAGMA {check}("{name}")')] != wanted:
+                raise ValueError('Invalid database columns or indexes: ' + name)
+            if kind == 'table':
+                for pragma in ('foreign_key_list', 'index_list'):
+                    wanted = [tuple(r) for r in expected.execute(f'PRAGMA {pragma}("{name}")')]
+                    actual = [tuple(r) for r in db.execute(f'PRAGMA {pragma}("{name}")')]
+                    # Index sequence numbers can change after dropping an index.
+                    if {r[1:] for r in actual} != {r[1:] for r in wanted}:
+                        raise ValueError('Invalid database constraints: ' + name)
+        if db.execute('PRAGMA foreign_key_check').fetchone():
+            raise ValueError('Invalid foreign key references')
+        for table, fields in {'tracks': ('tags',), 'settings': ('value',),
+                              'operation_history': ('before_data', 'after_data'), 'scan_jobs': ('stats',)}.items():
+            for field in fields:
+                for row in db.execute(f'SELECT {field} FROM {table} WHERE {field} IS NOT NULL'):
+                    check_cancel(cancel)
+                    value = json.loads(row[0])
+                    if table == 'tracks' and (not isinstance(value, dict) or any(not isinstance(v, str) for v in value.values())):
+                        raise ValueError('Invalid track tags')
+        for row in db.execute('SELECT path FROM artwork'):
+            if Path(row[0]).name != row[0] or not (staging / 'artwork' / row[0]).is_file():
+                raise ValueError('Invalid artwork reference')
+
+
+def canonical(sql):
+    return re.sub(r'\s+', '', sql or '').replace('"', '').replace('[', '').replace(']', '').casefold()
 
 
 def inspect(path, cancel=None):
@@ -134,6 +126,19 @@ def inspect(path, cancel=None):
         return manifest
 
 
+def drop_missing_artwork(snapshot, cache):
+    """Remove references to absent cache images from a snapshot (never from the live catalog)."""
+    with closing(sqlite3.connect(snapshot)) as db:
+        names = [r[0] for r in db.execute('SELECT DISTINCT path FROM artwork')]
+        for name in names:
+            if Path(name).name != name:
+                raise ValueError('Unsafe artwork path')
+        missing = [name for name in names if not (Path(cache) / name).is_file()]
+        db.executemany('DELETE FROM artwork WHERE path=?', ((name,) for name in missing))
+        db.commit()
+    return missing
+
+
 def create(store, destination, cancel=None, progress=None):
     check_cancel(cancel)
     destination = Path(destination)
@@ -145,19 +150,18 @@ def create(store, destination, cancel=None, progress=None):
         with store.connection() as db, closing(sqlite3.connect(snapshot)) as out:
             db.backup(out, pages=256, progress=lambda *_: check_cancel(cancel))
         files = {'library.sqlite': snapshot}
+        missing = drop_missing_artwork(snapshot, store.cache)
         with closing(sqlite3.connect(snapshot)) as db:
             names = [r[0] for r in db.execute('SELECT DISTINCT path FROM artwork')]
         for name in names:
             check_cancel(cancel)
-            if Path(name).name != name:
-                raise ValueError('Unsafe artwork path')
             files['artwork/' + name] = store.cache / name
         checksums = {}
         for name, path in files.items():
             with path.open('rb') as stream:
                 checksums[name] = stream_digest(stream, cancel)
         manifest = {'schema': SCHEMA, 'created': datetime.now(timezone.utc).isoformat(),
-                    'audio_included': False, 'files': checksums}
+                    'audio_included': False, 'files': checksums, 'missing_artwork': len(missing)}
         fd, temp_name = tempfile.mkstemp(suffix='.zip', dir=destination.parent)
         os.close(fd)
         try:
@@ -201,7 +205,7 @@ def restore(store, path, cancel=None, progress=None):
         candidate = staging / 'library.sqlite'
         validate_database(candidate, staging, cancel)
         from music_catalog_manager.database.store import Store
-        prepared = Store(staging)
+        prepared = Store(staging, backup_before_upgrade=False)
         prepared.mark_availability(cancel=cancel)
         # Cache is content-addressed: adding new images cannot invalidate existing references.
         for image in (staging / 'artwork').glob('*.jpg') if (staging / 'artwork').exists() else []:

@@ -13,6 +13,36 @@ class Cancelled(Exception):
     pass
 
 
+def lucene(value):
+    """Quote a value for a MusicBrainz (Lucene) search query."""
+    return '"' + ''.join('\\' + c if c in '+-&|!(){}[]^"~*?:\\/' else c for c in value) + '"'
+
+
+def credit_name(values):
+    return ''.join(x.get('name', x.get('artist', {}).get('name', '')) + x.get('joinphrase', '') for x in values)
+
+
+def prune_cache(folder, max_age=7 * 86400, limit=2000):
+    """Expired responses are never reused; remove a bounded batch of them per client."""
+    now, removed = time.time(), 0
+    for path in Path(folder).iterdir():
+        if removed >= limit:
+            break
+        try:
+            if path.is_file() and now - path.stat().st_mtime >= max_age:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+
+
+def valid_mbid(value):
+    try:
+        return str(uuid.UUID(value)) if value else None
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 class MusicBrainz:
     lock = threading.Lock()
     last_request = 0.0
@@ -22,6 +52,7 @@ class MusicBrainz:
             raise ValueError('Configure contact email or URL in Settings')
         self.cache = Path(profile) / 'http-cache'
         self.cache.mkdir(exist_ok=True)
+        prune_cache(self.cache)
         self.cancel = cancel or threading.Event()
         self.client = client or httpx.Client(timeout=15, follow_redirects=True,
                     headers={'User-Agent': f'MusicCatalogManager/{__version__} ({contact})'})
@@ -78,13 +109,12 @@ class MusicBrainz:
                 self.wait(2 ** attempt)
 
     def search(self, tags):
-        if tags.get('musicbrainz_recordingid'):
-            mbid = str(uuid.UUID(tags['musicbrainz_recordingid']))
-            data = self.request(f'https://musicbrainz.org/ws/2/recording/{mbid}', {'fmt': 'json', 'inc': 'artists+releases'})
+        recording_id, album_id = valid_mbid(tags.get('musicbrainz_recordingid')), valid_mbid(tags.get('musicbrainz_albumid'))
+        if recording_id:
+            data = self.request(f'https://musicbrainz.org/ws/2/recording/{recording_id}', {'fmt': 'json', 'inc': 'artists+releases'})
             recordings = [data] if data else []
-        elif tags.get('musicbrainz_albumid'):
-            mbid = str(uuid.UUID(tags['musicbrainz_albumid']))
-            release = self.request(f'https://musicbrainz.org/ws/2/release/{mbid}', {'fmt': 'json', 'inc': 'recordings+artist-credits'})
+        elif album_id:
+            release = self.request(f'https://musicbrainz.org/ws/2/release/{album_id}', {'fmt': 'json', 'inc': 'recordings+artist-credits'})
             recordings = []
             if release:
                 for medium in release.get('media', []):
@@ -93,22 +123,21 @@ class MusicBrainz:
                         if not rec.get('id'):
                             continue
                         rec.setdefault('artist-credit', track.get('artist-credit', release.get('artist-credit', [])))
-                        rec['releases'] = [{'id': mbid, 'title': release.get('title', ''), 'date': release.get('date', '')}]
+                        rec['releases'] = [{'id': album_id, 'title': release.get('title', ''), 'date': release.get('date', '')}]
                         recordings.append(rec)
         else:
-            def quote(value):
-                return '"' + ''.join('\\' + c if c in '+-&|!(){}[]^"~*?:\\/' else c for c in value) + '"'
+            # Malformed identifiers from file tags fall back to a text search.
             fields = [('recording', tags.get('title')), ('artist', tags.get('artist')), ('release', tags.get('album'))]
-            query = ' AND '.join(f'{field}:{quote(value)}' for field, value in fields if value)
+            query = ' AND '.join(f'{field}:{lucene(value)}' for field, value in fields if value)
             if tags.get('isrc'):
-                query = 'isrc:' + quote(tags['isrc'])
+                query = 'isrc:' + lucene(tags['isrc'])
             if not query:
                 raise ValueError('No search fields')
             data = self.request('https://musicbrainz.org/ws/2/recording', {'query': query, 'fmt': 'json', 'limit': 10})
             recordings = (data or {}).get('recordings', [])
         results = []
         for recording in recordings:
-            artist = ''.join(x.get('name', x.get('artist', {}).get('name', '')) + x.get('joinphrase', '') for x in recording.get('artist-credit', []))
+            artist = credit_name(recording.get('artist-credit', []))
             releases = recording.get('releases') or [{}]
             for release in releases[:3]:
                 results.append({'title': recording.get('title', ''), 'artist': artist, 'album': release.get('title', ''),
@@ -121,11 +150,9 @@ class MusicBrainz:
         return self.request(f'https://coverartarchive.org/release/{release_id}/front-500', binary=True)
 
     def releases(self, artist, album):
-        def quoted(value):
-            return '"' + ''.join('\\' + c if c in '+-&|!(){}[]^"~*?:\\/' else c for c in value) + '"'
-        query = 'release:' + quoted(album)
+        query = 'release:' + lucene(album)
         if artist:
-            query += ' AND artist:' + quoted(artist)
+            query += ' AND artist:' + lucene(artist)
         data = self.request('https://musicbrainz.org/ws/2/release', {'query': query, 'fmt': 'json', 'limit': 15})
         return (data or {}).get('releases', [])
 
@@ -134,16 +161,14 @@ class MusicBrainz:
         release = self.request(f'https://musicbrainz.org/ws/2/release/{release_id}', {'fmt': 'json', 'inc': 'recordings+artist-credits'})
         if not release:
             return []
-        def credit(values):
-            return ''.join(x.get('name', x.get('artist', {}).get('name', '')) + x.get('joinphrase', '') for x in values)
         result = []
         for medium in release.get('media', []):
             tracks = medium.get('tracks', [])
             for track in tracks:
                 recording = track.get('recording', {})
                 result.append({'title': track.get('title') or recording.get('title', ''),
-                    'artist': credit(track.get('artist-credit') or recording.get('artist-credit') or release.get('artist-credit', [])),
-                    'albumartist': credit(release.get('artist-credit', [])), 'album': release.get('title', ''),
+                    'artist': credit_name(track.get('artist-credit') or recording.get('artist-credit') or release.get('artist-credit', [])),
+                    'albumartist': credit_name(release.get('artist-credit', [])), 'album': release.get('title', ''),
                     'date': release.get('date', ''), 'tracknumber': f"{track.get('position', 0)}/{len(tracks)}",
                     'discnumber': f"{medium.get('position', 1)}/{len(release.get('media', []))}",
                     'musicbrainz_albumid': release_id, 'musicbrainz_recordingid': recording.get('id', '')})

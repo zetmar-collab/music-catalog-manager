@@ -1,4 +1,3 @@
-import io
 from pathlib import Path
 from PIL import Image
 from PySide6.QtCore import Qt

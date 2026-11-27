@@ -2,6 +2,7 @@ import json
 import os
 import re
 import string
+import uuid
 from pathlib import Path
 
 from music_catalog_manager.database.store import normalized
@@ -65,12 +66,22 @@ def execute(store, plan, cancel=None, progress=None):
                 if cancel is not None and cancel.is_set():
                     from music_catalog_manager.services.musicbrainz import Cancelled
                     raise Cancelled()
-                if source == target:
+                # Windows paths compare case-insensitively; a case-only rename is still a rename.
+                if str(source) == str(target):
                     continue
-                # Windows rename never overwrites an existing destination.
-                if target.exists():
-                    raise FileExistsError(str(target))
-                os.rename(source, target)
+                if normalized(source) == normalized(target):
+                    interim = source.with_name('.mcm-rename-' + uuid.uuid4().hex + source.suffix)
+                    os.rename(source, interim)
+                    try:
+                        os.rename(interim, target)
+                    except OSError:
+                        os.rename(interim, source)
+                        raise
+                else:
+                    # Windows rename never overwrites an existing destination.
+                    if target.exists():
+                        raise FileExistsError(str(target))
+                    os.rename(source, target)
                 moved.append((source, target))
                 db.execute('UPDATE tracks SET path=? WHERE id=?', (normalized(target), tid))
                 db.execute('INSERT INTO operation_history(kind,track_id,before_data,after_data) VALUES(?,?,?,?)',
@@ -79,6 +90,6 @@ def execute(store, plan, cancel=None, progress=None):
                     progress({'renamed': len(moved), 'total': len(plan)})
     except Exception:
         for source, target in reversed(moved):
-            if not source.exists():
+            if str(source) != str(target) and (normalized(source) == normalized(target) or not source.exists()):
                 os.rename(target, source)
         raise

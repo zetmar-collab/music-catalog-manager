@@ -1,5 +1,28 @@
 # Historia zmian
 
+## Niewydane (po 0.6.0)
+
+Poprawki z audytu 27.11.2026 (reports/CODE-AUDIT-2026-11-27.md):
+
+- Sesja odtwarzania nie jest już anulowana przez ładowanie biblioteki przy starcie ani nadpisywana pustą kolejką przy zamknięciu.
+- Brakujący obraz w cache okładek nie blokuje kopii zapasowych, kopii przenośnych, usuwania folderu ani czyszczenia biblioteki.
+- Zapis komentarza MP3/WAV/AIFF zachowuje ramki COMM z opisem (iTunNORM, iTunSMPB); odczyt pokazuje tylko komentarz użytkownika.
+- Operacje na plikach zatrzymują odtwarzanie, ale zachowują kolejkę i pozycję.
+- Monitor folderów porównuje dysk z katalogiem zamiast pełnego skanu przy starcie; odstęp sprawdzania w Ustawieniach (domyślnie 2 min).
+- Zmiana nazwy różniąca się tylko wielkością liter, domyślny język Ustawień, wyszukiwanie przy błędnym MBID, „Odtwórz folder” (folder na dysku), czytelny błąd edycji usuniętego utworu, czyszczenie cache HTTP.
+
+Nowe funkcje:
+
+- Schemat bazy 3: ulubione i statystyki odsłuchań (kolumny, okno statystyk, reguły inteligentnych playlist). Kopia `before-schema-3-*.zip` przed migracją; przywracanie kopii ze schematem 1–3.
+- Wyszukiwanie z operatorami (`artist:`, `year:>1990`, `is:favorite`…) i zapis wyszukiwania jako inteligentnej playlisty.
+- Porównanie katalogu z plikami pole po polu, z zapisem wybranych pól do plików albo przejęciem wartości z plików.
+- Znajdź i zamień w tagach (tekst, cała wartość, wyrażenia regularne) z podglądem i cofnięciem; „Popraw pisownię” w raporcie jakości.
+- Sprawdź i napraw profil: brakujące i nieużywane okładki, wpisy brakujących kopii audio, stare foldery tymczasowe.
+- Kopiowanie playlisty lub zaznaczenia na urządzenie z playlistą M3U8.
+- Porządkowanie plików w foldery według szablonu z podglądem, wycofaniem przy błędzie i cofnięciem.
+- Globalne klawisze multimedialne Windows (można wyłączyć w Ustawieniach).
+- Jakość: logika zapisu tagów w usłudze bez Qt, usunięty martwy kod, Ruff z F401/F811, mypy obejmuje nowe usługi.
+
 ## 0.6.0 — 2026-11-13
 
 - Weryfikacja struktury i JSON bazy oraz przygotowanie przywracania przed podmianą aktywnego pliku.

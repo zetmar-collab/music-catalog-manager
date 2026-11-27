@@ -5,10 +5,10 @@ from zipfile import BadZipFile
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, QSize
-from PySide6.QtGui import QAction, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog,
     QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QLineEdit,
-    QListWidgetItem, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+    QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout)
 
 from music_catalog_manager.services import audio_backups, backup, organize, playlists
@@ -80,7 +80,16 @@ class LibraryViews:
                     ('Collection quality', self.quality_dialog, False), ('Track details', self.track_details_dialog, True),
                     ('Open location', self.open_location, True), ('Undo database edit', self.undo, False),
                     ('Write pending tags', self.write_pending, True),
-                    ('Export', self.export, False), ('History', self.history, False)]
+                    ('Export', self.export, False), ('History', self.history, False),
+                    ('Favorite / remove favorite', self.toggle_favorite, True),
+                    ('Listening statistics', self.statistics_dialog, False),
+                    ('Compare catalog and files', self.tag_diff_dialog, False),
+                    ('Find and replace in tags', self.find_replace_dialog, False),
+                    ('Save search as smart playlist', self.save_search_as_smart_playlist, False),
+                    ('Copy to device', self.export_to_device, True),
+                    ('Organize files into folders', self.organize_files_dialog, True),
+                    ('Undo file organization', self.undo_organize, False),
+                    ('Check and repair profile', self.profile_check_dialog, False)]
         for label, callback, needs_selection in commands:
             action = self.tools_menu.addAction(tr(label))
             action.triggered.connect(lambda checked=False, fn=callback: self.guarded(fn) if not self.worker else None)
@@ -108,7 +117,10 @@ class LibraryViews:
             if not selected:
                 return
             record = selected[0]
-        filters = {'root_id': record['root_id']} if scope == 'folder' else {
+        if scope == 'folder':
+            # Same string form as the stored path (catalog paths are normalized).
+            directory = str(Path(record['path']).parent)
+        filters = {'directory': directory} if scope == 'folder' else {
             'album': record['tags'].get('album', ''),
             'album_identity': record['tags'].get('albumartist') or record['tags'].get('artist', '')}
         options = dict(filters=filters, sort='album_order' if scope == 'album' else 'path')
@@ -544,7 +556,9 @@ class LibraryViews:
             self.import_playlist_folder()
         dialog, _ = self.table_dialog('Playlists', ['Name', 'Tracks'], [(r['name'], r['tracks']) for r in rows],
             [('Play', play), ('Show tracks', show), ('Edit', edit), ('Import playlist', import_list),
-             ('Import playlists from folder', import_folder), ('Export', export), ('Delete', remove)])
+             ('Import playlists from folder', import_folder), ('Export', export),
+             ('Copy to device', lambda i, d: (d.accept(), self.export_playlist_to_device(rows[i]['id'], rows[i]['name'])) if i >= 0 else None),
+             ('Delete', remove)])
         dialog.exec()
 
     def edit_playlist(self, playlist, tracks=None):
@@ -605,7 +619,16 @@ class LibraryViews:
                 path, _ = QFileDialog.getSaveFileName(self, tr('Export'), 'quality.json', 'JSON (*.json)')
                 if path:
                     Path(path).write_text(json.dumps(issues, ensure_ascii=False, indent=2), encoding='utf-8')
-            dialog, _ = self.table_dialog('Collection quality', ['Issue', 'Location / Album', 'Details'], display, [('Export', export)])
+            def fix(index, dialog):
+                issue = issues[index] if index >= 0 else {}
+                if issue.get('kind') != 'artist_variants':
+                    QMessageBox.information(self, tr('Find and replace in tags'), tr('Select an artist spelling variant row.'))
+                    return
+                dialog.accept()
+                values = issue['values']
+                self.find_replace_dialog(dict(field='artist', find=values[-1], replace=values[0], whole=True))
+            dialog, _ = self.table_dialog('Collection quality', ['Issue', 'Location / Album', 'Details'], display,
+                                          [('Export', export), ('Fix spelling', fix)])
             dialog.exec()
         self.start(lambda cancel, progress: organize.quality(self.library.all(cancel=cancel), cancel), done)
 

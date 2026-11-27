@@ -1,0 +1,176 @@
+"""Move audio files into a folder template inside a library folder, with preview, rollback and undo."""
+import json
+import os
+import shutil
+import string
+import uuid
+from pathlib import Path
+
+from music_catalog_manager.database.store import normalized, owner
+from music_catalog_manager.paths import windows_path
+from music_catalog_manager.services.metadata import EXTENSIONS
+from music_catalog_manager.services.rename import safe_name
+
+DEFAULT_TEMPLATE = '{albumartist}/{album}/{track:02} {title}'
+FALLBACKS = {'albumartist': 'Unknown artist', 'artist': 'Unknown artist', 'album': 'Unknown album', 'genre': 'Unknown genre',
+             'date': 'Unknown date', 'composer': 'Unknown composer'}
+SETTING = 'last_organize'
+
+
+def values(track):
+    tags = dict(track['tags'])
+    result: dict[str, object] = {k: v for k, v in tags.items() if isinstance(v, str)}
+    result['albumartist'] = tags.get('albumartist') or tags.get('artist', '')
+    result['title'] = tags.get('title') or Path(track['path']).stem
+    for key, fallback in FALLBACKS.items():
+        result[key] = result.get(key) or fallback
+    try:
+        result['track'] = int((tags.get('tracknumber') or '0').split('/')[0] or 0)
+    except ValueError:
+        result['track'] = 0
+    return result
+
+
+def render(template, track):
+    # ':' is allowed for {track:02}; drive letters in literal text are made safe by safe_name.
+    if len(template) > 256 or '\\' in template or template.startswith('/'):
+        raise ValueError('Use a relative template with "/" between folders')
+    parts = [p for p in template.split('/')]
+    if any(not p.strip() or p.strip() in ('.', '..') for p in parts):
+        raise ValueError('Empty or relative folder names are not allowed')
+    data = values(track)
+    rendered = []
+    for part in parts:
+        for _, key, spec, conversion in string.Formatter().parse(part):
+            if key and (key not in data or '.' in key or '[' in key or conversion):
+                raise ValueError('Unknown template field: ' + key)
+            if spec and (key != 'track' or spec not in ('02', '03', '02d', '03d')):
+                raise ValueError('Unsupported template formatting')
+        rendered.append(part.format_map(data))
+    suffix = Path(track['path']).suffix
+    folders = [safe_name(p, '') for p in rendered[:-1]]
+    return Path(*folders, safe_name(rendered[-1], suffix)) if folders else Path(safe_name(rendered[-1], suffix))
+
+
+def preview(tracks, template, target, roots):
+    target = Path(target).absolute()
+    if owner(normalized(target), roots) is None:
+        raise ValueError('Choose a target folder inside a registered library folder')
+    moves, taken, unchanged = [], set(), 0
+    for track in tracks:
+        source = Path(track['path'])
+        destination = target / render(template, track)
+        if normalized(destination) == normalized(source):
+            unchanged += 1
+            continue
+        key = normalized(destination)
+        if key in taken or Path(windows_path(destination)).exists():
+            raise FileExistsError(str(destination))
+        taken.add(key)
+        moves.append((track['id'], source, destination))
+    # folder.jpg follows only when every audio file of its folder moves to the same new folder.
+    extras = []
+    by_folder: dict[Path, set[tuple[str, Path]]] = {}
+    for _, source, destination in moves:
+        by_folder.setdefault(source.parent, set()).add((source.name.casefold(), destination.parent))
+    for folder, entries in by_folder.items():
+        audio = {p.name.casefold() for p in folder.iterdir() if p.suffix.lower() in EXTENSIONS} if folder.is_dir() else set()
+        targets = {d for _, d in entries}
+        image = folder / 'folder.jpg'
+        if image.is_file() and len(targets) == 1 and audio == {n for n, _ in entries}:
+            destination = next(iter(targets)) / 'folder.jpg'
+            if not destination.exists() and normalized(destination) not in taken:
+                extras.append((image, destination))
+    return dict(moves=moves, extras=extras, unchanged=unchanged, template=template)
+
+
+def move(source, destination):
+    """Never overwrite; across volumes copy, verify size, then remove the source."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        raise FileExistsError(str(destination))
+    try:
+        os.rename(source, destination)
+    except OSError as exc:
+        if getattr(exc, 'winerror', None) != 17 and exc.errno != 18:
+            raise
+        temporary = destination.with_name('.mcm-move-' + uuid.uuid4().hex + destination.suffix)
+        shutil.copy2(source, temporary)
+        if temporary.stat().st_size != source.stat().st_size:
+            temporary.unlink()
+            raise OSError('Copy verification failed: ' + str(source))
+        os.rename(temporary, destination)
+        source.unlink()
+
+
+def execute(store, plan, cancel=None, progress=None):
+    from music_catalog_manager.services.backup import check_cancel
+    for _, source, destination in plan['moves']:
+        if not source.is_file():
+            raise FileNotFoundError(str(source))
+        if destination.exists():
+            raise FileExistsError(str(destination))
+    operation_id = uuid.uuid4().hex
+    done, extras = [], []
+    roots = store.roots()
+    try:
+        with store.connection() as db:
+            for index, (tid, source, destination) in enumerate(plan['moves']):
+                check_cancel(cancel)
+                move(source, destination)
+                done.append((tid, source, destination))
+                st = destination.stat()
+                path = normalized(destination)
+                db.execute('UPDATE tracks SET path=?,root_id=?,file_key=?,available=1 WHERE id=?',
+                           (path, owner(path, roots), f'{st.st_dev}:{st.st_ino}', tid))
+                db.execute('INSERT INTO operation_history(kind,track_id,before_data,after_data,operation_id) VALUES(?,?,?,?,?)',
+                           ('organize', tid, json.dumps(str(source)), json.dumps(str(destination)), operation_id))
+                if progress:
+                    progress(dict(moved=index + 1, total=len(plan['moves'])))
+            for source, destination in plan['extras']:
+                if source.is_file() and not destination.exists():
+                    move(source, destination)
+                    extras.append((source, destination))
+            record = dict(id=operation_id, moves=[(tid, str(s), str(d)) for tid, s, d in done],
+                          extras=[(str(s), str(d)) for s, d in extras])
+            db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)', (SETTING, json.dumps(record)))
+    except BaseException:
+        for source, destination in reversed(extras):
+            if destination.exists() and not source.exists():
+                move(destination, source)
+        for _, source, destination in reversed(done):
+            if destination.exists() and not source.exists():
+                move(destination, source)
+        raise
+    return len(done)
+
+
+def last_operation(store):
+    record = store.setting(SETTING)
+    return record if isinstance(record, dict) and record.get('moves') else None
+
+
+def undo(store, operation, cancel=None, progress=None):
+    """Move files back while each one is still at its organized location; returns the number restored."""
+    from music_catalog_manager.services.backup import check_cancel
+    roots = store.roots()
+    restored = 0
+    with store.connection() as db:
+        for source, destination in reversed(operation.get('extras', [])):
+            if Path(destination).is_file() and not Path(source).exists():
+                move(Path(destination), Path(source))
+        for index, (tid, source, destination) in enumerate(reversed(operation['moves'])):
+            check_cancel(cancel)
+            row = db.execute('SELECT path FROM tracks WHERE id=?', (tid,)).fetchone()
+            if not row or row['path'] != normalized(destination) or not Path(destination).is_file() or Path(source).exists():
+                continue
+            move(Path(destination), Path(source))
+            st = Path(source).stat()
+            path = normalized(source)
+            db.execute('UPDATE tracks SET path=?,root_id=?,file_key=?,available=1 WHERE id=?',
+                       (path, owner(path, roots), f'{st.st_dev}:{st.st_ino}', tid))
+            restored += 1
+            if progress:
+                progress(dict(restored=restored, total=len(operation['moves'])))
+        db.execute('DELETE FROM settings WHERE key=?', (SETTING,))
+    return restored

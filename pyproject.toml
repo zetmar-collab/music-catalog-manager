@@ -23,10 +23,10 @@ where = ["src"]
 version = {attr = "music_catalog_manager.__version__"}
 
 [tool.ruff.lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E9", "F63", "F7", "F82", "F401", "F811"]
 
 [tool.mypy]
-files = ["src/music_catalog_manager/services/replaygain.py", "src/music_catalog_manager/services/smart_playlists.py", "src/music_catalog_manager/services/folder_watch.py", "src/music_catalog_manager/services/session.py"]
+files = ["src/music_catalog_manager/services/replaygain.py", "src/music_catalog_manager/services/search_query.py", "src/music_catalog_manager/services/tag_replace.py", "src/music_catalog_manager/services/tag_diff.py", "src/music_catalog_manager/services/stats.py", "src/music_catalog_manager/services/device_export.py", "src/music_catalog_manager/services/organize_files.py", "src/music_catalog_manager/services/profile_check.py", "src/music_catalog_manager/services/tag_writer.py", "src/music_catalog_manager/services/smart_playlists.py", "src/music_catalog_manager/services/folder_watch.py", "src/music_catalog_manager/services/session.py"]
 follow_imports = "silent"
 ignore_missing_imports = true
 check_untyped_defs = true

@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout)
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout)
 
 from music_catalog_manager.services import covers
 from music_catalog_manager.services.artwork import MAX_BYTES, validate_image

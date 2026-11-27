@@ -1,8 +1,5 @@
 import io
 import json
-import sqlite3
-import zipfile
-from pathlib import Path
 
 import pytest
 from PIL import Image

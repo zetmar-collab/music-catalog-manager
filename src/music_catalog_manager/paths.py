@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 
 
 def windows_path(path):

@@ -40,6 +40,10 @@ Do pracy na oddzielnym profilu:
 
 Dane domyślnie trafiają do `%LOCALAPPDATA%\MusicCatalogManager`. Kod i pliki instalacyjne są oddzielone od biblioteki użytkownika. Nie uruchamiaj dwóch instancji na tym samym profilu podczas przywracania kopii. Program zawiera blokadę pojedynczego profilu.
 
+## Wersja rozwojowa (po 0.6.0)
+
+Kod w repozytorium zawiera zmiany jeszcze nieopublikowane w wydaniu: **schemat bazy 3** (ulubione i statystyki odsłuchań), wyszukiwanie z operatorami, porównanie katalogu z plikami, znajdź i zamień w tagach, sprawdzanie i naprawę profilu, kopiowanie na urządzenie, porządkowanie plików według szablonu folderów oraz globalne klawisze multimedialne. Przy pierwszym uruchomieniu profil jest uaktualniany po utworzeniu kopii `before-schema-3-*.zip`; **wersja 0.6.0 nie otworzy uaktualnionego profilu**. Szczegóły: [CHANGELOG.md](CHANGELOG.md) i pomoc F1.
+
 ## Poprawka 0.5.1
 
 Odtwarzanie po wybraniu nowego albumu lub folderu buduje kolejkę całego aktualnego widoku, także poza bieżącą stroną tabeli. Zakończenie utworu przełącza źródło dopiero po zakończeniu obsługi sygnału Qt. Pauza w tym samym widoku zachowuje kolejkę; Stop i zamknięcie odtwarzacza anulują oczekujące przejście.

@@ -11,6 +11,10 @@ KEYS['status'] = STATUS
 KEYS['album_identity'] = "coalesce(nullif(json_extract(t.tags,'$.albumartist'),''),json_extract(t.tags,'$.artist'),'')"
 KEYS['playlist_position'] = 'pt.position'
 KEYS['album_order'] = KEYS['tracknumber']
+PLAYS = '(SELECT count(*) FROM plays p WHERE p.track_id=t.id)'
+KEYS['plays'] = PLAYS
+KEYS['favorite'] = 't.favorite'
+NUMERIC = ('duration', 'status', 'playlist_position', 'plays', 'favorite')
 
 
 def album_identity(tags):
@@ -24,10 +28,28 @@ class Library:
 
     def where(self, query='', filters=None, quick='', duplicates=False, playlist=None):
         terms, params = [], []
+        from music_catalog_manager.services.search_query import parse
+        query, rules = parse(query)
+        if rules:
+            from music_catalog_manager.services.smart_playlists import compile_rules
+            try:
+                expression, values = compile_rules(dict(mode='all', rules=rules))
+            except ValueError:
+                expression, values = '0', []
+            terms.append(expression)
+            params.extend(values)
         if query.strip():
             terms.append("instr(CASEFOLD(t.path || ' ' || (SELECT coalesce(group_concat(value,' '),'') FROM json_each(t.tags))),?)>0")
             params.append(query.strip().casefold())
         for key, value in (filters or {}).items():
+            if key == 'directory':
+                # A folder on disk and its subfolders, independent of the registered library root.
+                if value:
+                    separator = '\\' if '\\' in str(value) else '/'
+                    prefix = str(value).rstrip('\\/') + separator
+                    terms.append('substr(t.path,1,length(?))=?')
+                    params.extend([prefix, prefix])
+                continue
             if key not in KEYS or key == 'playlist_position':
                 raise ValueError('Unknown filter')
             if value != '' and value is not None:
@@ -70,7 +92,7 @@ class Library:
         key = KEYS[sort]
         if sort in ('tracknumber', 'discnumber'):
             key = f'CAST({key} AS INTEGER)'
-        elif sort not in ('duration', 'status', 'playlist_position'):
+        elif sort not in NUMERIC:
             key = f'CASEFOLD(CAST({key} AS TEXT))'
         if sort == 'album_order':
             key = f"CAST(coalesce(nullif({KEYS['discnumber']},''),'1') AS INTEGER),CAST({KEYS['tracknumber']} AS INTEGER),CASEFOLD(t.path)"
@@ -78,7 +100,7 @@ class Library:
             if cancel is not None:
                 db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
             count = db.execute('SELECT count(*)' + base + where, params).fetchone()[0]
-            rows = [dict(r) for r in db.execute('SELECT t.*,a.path AS artwork' + base + where + f" ORDER BY {key} {'DESC' if descending else 'ASC'},t.id LIMIT ? OFFSET ?", [*params, limit, offset])]
+            rows = [dict(r) for r in db.execute(f'SELECT t.*,a.path AS artwork,{PLAYS} AS plays' + base + where + f" ORDER BY {key} {'DESC' if descending else 'ASC'},t.id LIMIT ? OFFSET ?", [*params, limit, offset])]
         for row in rows:
             row['tags'] = json.loads(row['tags'])
         return rows, count

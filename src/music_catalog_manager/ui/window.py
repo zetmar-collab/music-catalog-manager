@@ -1,11 +1,10 @@
-import csv
 import json
 import locale
 import os
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QCoreApplication, QModelIndex, QSortFilterProxyModel, Qt, QUrl, QTimer, QByteArray
+from PySide6.QtCore import QCoreApplication, Qt, QUrl, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPixmap, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
     QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
@@ -26,19 +25,25 @@ from music_catalog_manager.ui.playlist_import import PlaylistImportViews
 from music_catalog_manager.ui.help_view import HelpViews
 from music_catalog_manager.ui.cleanup_views import CleanupViews
 from music_catalog_manager.ui.advanced_views import AdvancedViews
+from music_catalog_manager.ui.collection_views import CollectionViews
 
 
 def tr(text):
     return QCoreApplication.translate('MainWindow', text)
 
 
-from music_catalog_manager.ui.models import LABELS, COLUMNS, TrackModel, Filter, LibraryProxy
+def default_language():
+    """Startup and the Settings dialog must agree when no language was saved."""
+    name = locale.getlocale()[0] or ''
+    return 'pl' if name.startswith(('Polish', 'pl')) else 'en'
+
+
+from music_catalog_manager.ui.models import LABELS, TrackModel, LibraryProxy
 from music_catalog_manager.ui.library_views import LibraryViews
 from music_catalog_manager.services.library import Library
-from music_catalog_manager.services import audio_backups
 
 
-class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, HelpViews, LibraryViews, QMainWindow):
+class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, HelpViews, LibraryViews, QMainWindow):
     def __init__(self, store):
         super().__init__()
         self.store = store
@@ -56,7 +61,7 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         self.facets_dirty = True
         self.active_playlist = None
         self.advanced_override = None
-        language = store.setting('language', 'pl' if (locale.getlocale()[0] or '').startswith('Polish') or (locale.getlocale()[0] or '').startswith('pl') else 'en')
+        language = store.setting('language', default_language())
         self.translator = Translator(language)
         self.qt_translator = qt_translator(language)
         QApplication.instance().installTranslator(self.qt_translator)
@@ -71,6 +76,10 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         self.restore_playback_session()
         from music_catalog_manager.ui.folder_monitor import FolderMonitor
         self.folder_monitor = FolderMonitor(self)
+        from music_catalog_manager.ui.media_keys import MediaKeys
+        self.media_keys = MediaKeys(self)
+        if store.setting('media_keys', True):
+            self.media_keys.start()
 
     def button(self, text, handler, layout):
         button = QPushButton(tr(text))
@@ -122,6 +131,7 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr('Search library…'))
         self.search.setAccessibleName(tr('Search library…'))
+        self.search.setToolTip(tr('Search syntax: artist:Name album:Name year:>1990 format:flac plays:>5 is:favorite is:pending'))
         content.addWidget(self.search)
         self.filters_panel = QWidget()
         filters = QGridLayout(self.filters_panel)
@@ -305,11 +315,33 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         from music_catalog_manager.services import session
         if not self.store.setting('playback_session', {}).get('queue'):
             return
+        # Library page requests cancel query_workers; session loading must stay independent.
+        previous = getattr(self, 'session_worker', None)
+        if previous is not None:
+            previous.cancel.set()
         worker = Worker(lambda cancel, progress: session.load(self.store, cancel), self)
-        self.query_workers.add(worker)
-        worker.result.connect(lambda result: self.playback.restore_session(result) if not self.closing and not self.playback.queue and self.playback.player is None and self.worker is None else None)
-        worker.finished.connect(lambda: (self.query_workers.discard(worker), worker.deleteLater()))
+        self.session_worker = worker
+        playback = self.playback
+        playback.restore_pending = True
+        def received(result):
+            if worker is self.session_worker and playback is self.playback and not self.closing \
+                    and not playback.queue and playback.player is None and self.worker is None:
+                playback.restore_session(result)
+        def finished():
+            playback.restore_pending = False
+            if self.session_worker is worker:
+                self.session_worker = None
+            worker.deleteLater()
+        worker.result.connect(received)
+        worker.finished.connect(finished)
         worker.start()
+
+    def wait_for_background(self):
+        for worker in list(self.query_workers):
+            worker.wait()
+        if getattr(self, 'session_worker', None) is not None:
+            self.session_worker.cancel.set()
+            self.session_worker.wait()
 
     def playback_context(self):
         # Paging and sorting the table do not change the scope of an existing queue.
@@ -556,39 +588,15 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
             self.write_changes(tracks, changes, disk.isChecked(), copies.isChecked())
 
     def write_changes(self, tracks, changes, disk=False, copies=True, image=None):
-        import uuid
-        operation_id = uuid.uuid4().hex
-        def work(cancel, progress):
-            errors = []
-            for track_index, track in enumerate(tracks):
-                if cancel.is_set():
-                    break
-                try:
-                    if disk:
-                        backup_path = metadata.write_safe(track['path'], changes, image, self.store.profile / 'audio-backups' if copies else None)
-                        audio_backups.register(self.store, track['id'], track['path'], backup_path)
-                    if changes:
-                        self.store.edit([track['id']], changes, operation_id)
-                    if image:
-                        cache_image(self.store, track['id'], image, 'manual')
-                    if disk:
-                        st = Path(track['path']).stat()
-                        with self.store.connection() as db:
-                            # Pending database fields remain pending unless the complete tag set was written.
-                            pending = self.store.track(track['id'])['tags']
-                            actual = metadata.read(track['path'])['tags']
-                            dirty = int(any(actual.get(k, '') != pending.get(k, '') for k in WRITABLE_FIELDS))
-                            db.execute('UPDATE tracks SET mtime=?,size=?,sha256=NULL,dirty=?,file_key=? WHERE id=?', (st.st_mtime_ns, st.st_size, dirty, f'{st.st_dev}:{st.st_ino}', track['id']))
-                    self.store.log('write' if disk else 'database', track['id'], after=changes)
-                    progress({'processed': track_index + 1, 'total': len(tracks)})
-                except Exception as exc:
-                    errors.append(Path(track['path']).name + ': ' + str(exc))
-                    self.store.log('write_error', track['id'], after=str(exc))
-            return errors
+        self.write_items([(track, changes) for track in tracks], disk, copies, image)
+
+    def write_items(self, items, disk=False, copies=True, image=None, update_catalog=True):
+        from music_catalog_manager.services import tag_writer
         def done(errors):
             if errors:
                 self.error('\n'.join(errors))
-        self.start(work, done, lock_playback=disk)
+        self.start(lambda cancel, progress: tag_writer.write(self.store, items, disk, copies, image, update_catalog, cancel, progress),
+                   done, lock_playback=disk)
 
     def rename_tracks(self):
         if self.worker:
@@ -742,7 +750,7 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         language = QComboBox()
         language.addItem('Polski', 'pl')
         language.addItem('English', 'en')
-        language.setCurrentIndex(max(0, language.findData(self.store.setting('language', 'pl'))))
+        language.setCurrentIndex(max(0, language.findData(self.store.setting('language', default_language()))))
         layout.addRow(tr('Language'), language)
         theme = QComboBox()
         for label, code in [('System', 'system'), ('Light', 'light'), ('Dark', 'dark')]:
@@ -755,9 +763,9 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         hashes.setChecked(self.store.setting('hashes', False))
         layout.addRow(hashes)
         playback_settings = {}
-        for key, label in [('skip_unavailable', 'Skip missing or corrupt tracks'), ('autoplay_session', 'Automatically play restored session'), ('watch_folders', 'Monitor music folders')]:
+        for key, label in [('skip_unavailable', 'Skip missing or corrupt tracks'), ('autoplay_session', 'Automatically play restored session'), ('watch_folders', 'Monitor music folders'), ('media_keys', 'Global keyboard media keys')]:
             control = QCheckBox(tr(label))
-            control.setChecked(bool(self.store.setting(key, False)))
+            control.setChecked(bool(self.store.setting(key, key == 'media_keys')))
             playback_settings[key] = control
             layout.addRow(control)
         gain = QComboBox()
@@ -765,6 +773,12 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
             gain.addItem(tr(label), key)
         gain.setCurrentIndex(max(0, gain.findData(self.store.setting('replaygain', 'off'))))
         layout.addRow(tr('ReplayGain normalization'), gain)
+        interval = QComboBox()
+        from music_catalog_manager.services.folder_watch import INTERVALS
+        for seconds in INTERVALS:
+            interval.addItem(f'{seconds // 60} min', seconds)
+        interval.setCurrentIndex(max(0, interval.findData(self.store.setting('watch_interval', 120))))
+        layout.addRow(tr('Folder check interval'), interval)
         layout.addRow(QLabel(tr('Metadata: MusicBrainz. Covers: Cover Art Archive. Verify rights before redistribution.')))
         buttons = QDialogButtonBox()
         buttons.addButton(tr('Save'), QDialogButtonBox.AcceptRole)
@@ -777,6 +791,11 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
             for key, control in playback_settings.items():
                 self.store.set_setting(key, control.isChecked())
             self.store.set_setting('replaygain', gain.currentData())
+            self.store.set_setting('watch_interval', interval.currentData())
+            if self.store.setting('media_keys', True):
+                self.media_keys.start()
+            else:
+                self.media_keys.stop()
             for key, value in [('language', language.currentData()), ('theme', theme.currentData()), ('contact', contact.text().strip()), ('hashes', hashes.isChecked())]:
                 self.store.set_setting(key, value)
             QApplication.instance().removeTranslator(self.translator)
@@ -808,23 +827,9 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         summary = tr('Destination: audio files and database') + '\n' + tr('Back up original audio before writing')
         summary += '\n\n' + '\n\n'.join(t['path'] + '\n' + json.dumps(t['tags'], ensure_ascii=False, indent=2) for t in tracks)
         if self.preview('Preview changes', summary):
-            def work(cancel, progress):
-                errors = []
-                for track in tracks:
-                    if cancel.is_set():
-                        break
-                    try:
-                        backup_path = metadata.write_safe(track['path'], track['tags'], backup_dir=self.store.profile / 'audio-backups')
-                        audio_backups.register(self.store, track['id'], track['path'], backup_path)
-                        st = Path(track['path']).stat()
-                        with self.store.connection() as db:
-                            db.execute('UPDATE tracks SET mtime=?,size=?,sha256=NULL,dirty=0,file_key=? WHERE id=?', (st.st_mtime_ns, st.st_size, f'{st.st_dev}:{st.st_ino}', track['id']))
-                        self.store.log('write', track['id'], after=track['tags'])
-                    except Exception as exc:
-                        errors.append(str(exc))
-                        self.store.log('write_error', track['id'], after=str(exc))
-                return errors
-            self.start(work, lambda errors: self.error('\n'.join(errors)) if errors else None, lock_playback=True)
+            # The complete catalog tag set goes to the files; the catalog itself is unchanged.
+            self.write_items([(t, {k: v for k, v in t['tags'].items() if k in WRITABLE_FIELDS}) for t in tracks],
+                             disk=True, copies=True, update_catalog=False)
 
     def open_location(self):
         tracks = self.selected()
@@ -850,7 +855,12 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         dialog, _ = self.table_dialog('History', ['Created', 'Action', 'Tracks', 'Details'], [(r['created'], r['kind'], r['track_id'], r['after_data']) for r in rows])
         dialog.exec()
 
+    def stop_media_keys(self):
+        if hasattr(self, 'media_keys'):
+            self.media_keys.stop()
+
     def shutdown(self):
+        self.stop_media_keys()
         if not self.closing:
             self.playback.save_session()
         self.closing = True
@@ -860,11 +870,11 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         if self.worker:
             self.worker.cancel.set()
             self.worker.wait()
-        for worker in list(self.query_workers):
-            worker.wait()
+        self.wait_for_background()
         self.playback.release()
 
     def closeEvent(self, event):
+        self.stop_media_keys()
         if not self.closing:
             self.playback.save_session()
         self.save_layout()
@@ -879,6 +889,5 @@ class MainWindow(AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, H
         else:
             self.closing = True
             self.query_generation += 1
-            for worker in list(self.query_workers):
-                worker.wait()
+            self.wait_for_background()
             event.accept()

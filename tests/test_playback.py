@@ -4,7 +4,7 @@ import wave
 import pytest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PySide6.QtCore import QEventLoop, QTimer, Qt
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 from PySide6.QtMultimedia import QAudioBufferOutput, QMediaPlayer
 from PySide6.QtTest import QTest

@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import stat
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +9,57 @@ from music_catalog_manager.paths import windows_path, plain_path
 
 FIELDS = ('title', 'artist', 'album', 'albumartist', 'genre', 'date', 'tracknumber', 'discnumber', 'composer', 'comment')
 WRITABLE_FIELDS = FIELDS + ('musicbrainz_recordingid', 'musicbrainz_albumid', 'isrc')
+
+SCHEMA_VERSION = 3
+MIGRATIONS = {
+    1: '''
+CREATE TABLE library_roots(id INTEGER PRIMARY KEY,path TEXT NOT NULL UNIQUE);
+CREATE TABLE tracks(id INTEGER PRIMARY KEY,root_id INTEGER REFERENCES library_roots(id),
+  path TEXT NOT NULL UNIQUE,size INTEGER,mtime INTEGER,file_key TEXT,sha256 TEXT,
+  format TEXT,duration REAL,bitrate INTEGER,tags TEXT NOT NULL DEFAULT '{}',
+  available INTEGER NOT NULL DEFAULT 1,seen TEXT, dirty INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX track_identity ON tracks(file_key);
+CREATE INDEX track_hash ON tracks(sha256);
+CREATE INDEX track_root ON tracks(root_id);
+CREATE TABLE artwork(id INTEGER PRIMARY KEY,track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,source TEXT,release_id TEXT, UNIQUE(track_id));
+CREATE TABLE scan_jobs(id INTEGER PRIMARY KEY,root_id INTEGER REFERENCES library_roots(id),
+  started TEXT DEFAULT CURRENT_TIMESTAMP,finished TEXT,stats TEXT,cancelled INTEGER DEFAULT 0);
+CREATE TABLE operation_history(id INTEGER PRIMARY KEY,kind TEXT,track_id INTEGER,
+  before_data TEXT,after_data TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP,undone INTEGER DEFAULT 0);
+CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+PRAGMA user_version=1;
+''',
+    2: '''
+BEGIN IMMEDIATE;
+ALTER TABLE operation_history ADD COLUMN operation_id TEXT;
+CREATE INDEX history_operation ON operation_history(operation_id);
+CREATE TABLE audio_backups(id INTEGER PRIMARY KEY,track_id INTEGER REFERENCES tracks(id),
+  original_path TEXT NOT NULL,backup_path TEXT NOT NULL,sha256 TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE playlists(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE);
+CREATE TABLE playlist_tracks(playlist_id INTEGER REFERENCES playlists(id) ON DELETE CASCADE,
+  track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,position INTEGER NOT NULL,
+  PRIMARY KEY(playlist_id,position));
+PRAGMA user_version=2;
+COMMIT;
+''',
+    3: '''
+BEGIN IMMEDIATE;
+ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE plays(id INTEGER PRIMARY KEY,track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  played TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,seconds REAL NOT NULL DEFAULT 0);
+CREATE INDEX plays_track ON plays(track_id);
+PRAGMA user_version=3;
+COMMIT;
+''',
+}
+
+
+def apply_migrations(db, start, target):
+    """Upgrade step by step; validation builds reference schemas with the same steps."""
+    for version in range(start + 1, target + 1):
+        db.executescript(MIGRATIONS[version])
 
 
 def owner(path, roots):
@@ -23,7 +75,8 @@ def normalized(path):
 
 
 class Store:
-    def __init__(self, profile):
+    def __init__(self, profile, backup_before_upgrade=True):
+        self.backup_before_upgrade = backup_before_upgrade
         self.profile = Path(profile)
         self.profile.mkdir(parents=True, exist_ok=True)
         self.cache = self.profile / 'artwork'
@@ -46,42 +99,15 @@ class Store:
     def migrate(self):
         with self.connection() as db:
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if version > 2:
-                raise ValueError('Unsupported database schema')
-            if version == 0:
-                db.executescript('''
-                CREATE TABLE library_roots(id INTEGER PRIMARY KEY,path TEXT NOT NULL UNIQUE);
-                CREATE TABLE tracks(id INTEGER PRIMARY KEY,root_id INTEGER REFERENCES library_roots(id),
-                  path TEXT NOT NULL UNIQUE,size INTEGER,mtime INTEGER,file_key TEXT,sha256 TEXT,
-                  format TEXT,duration REAL,bitrate INTEGER,tags TEXT NOT NULL DEFAULT '{}',
-                  available INTEGER NOT NULL DEFAULT 1,seen TEXT, dirty INTEGER NOT NULL DEFAULT 0);
-                CREATE INDEX track_identity ON tracks(file_key);
-                CREATE INDEX track_hash ON tracks(sha256);
-                CREATE INDEX track_root ON tracks(root_id);
-                CREATE TABLE artwork(id INTEGER PRIMARY KEY,track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
-                  path TEXT NOT NULL,source TEXT,release_id TEXT, UNIQUE(track_id));
-                CREATE TABLE scan_jobs(id INTEGER PRIMARY KEY,root_id INTEGER REFERENCES library_roots(id),
-                  started TEXT DEFAULT CURRENT_TIMESTAMP,finished TEXT,stats TEXT,cancelled INTEGER DEFAULT 0);
-                CREATE TABLE operation_history(id INTEGER PRIMARY KEY,kind TEXT,track_id INTEGER,
-                  before_data TEXT,after_data TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP,undone INTEGER DEFAULT 0);
-                CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-                PRAGMA user_version=1;
-                ''')
-            if version < 2:
-                db.executescript('''
-                BEGIN IMMEDIATE;
-                ALTER TABLE operation_history ADD COLUMN operation_id TEXT;
-                CREATE INDEX history_operation ON operation_history(operation_id);
-                CREATE TABLE audio_backups(id INTEGER PRIMARY KEY,track_id INTEGER REFERENCES tracks(id),
-                  original_path TEXT NOT NULL,backup_path TEXT NOT NULL,sha256 TEXT NOT NULL,
-                  created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-                CREATE TABLE playlists(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE);
-                CREATE TABLE playlist_tracks(playlist_id INTEGER REFERENCES playlists(id) ON DELETE CASCADE,
-                  track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,position INTEGER NOT NULL,
-                  PRIMARY KEY(playlist_id,position));
-                PRAGMA user_version=2;
-                COMMIT;
-                ''')
+        if version > SCHEMA_VERSION:
+            raise ValueError('Unsupported database schema')
+        if 0 < version < SCHEMA_VERSION and self.backup_before_upgrade:
+            # Older application versions cannot open an upgraded profile: keep a restorable copy.
+            from datetime import datetime
+            from music_catalog_manager.services import backup
+            backup.create(self, self.profile / f'before-schema-{SCHEMA_VERSION}-{datetime.now():%Y%m%d-%H%M%S-%f}.zip')
+        with self.connection() as db:
+            apply_migrations(db, version, SCHEMA_VERSION)
 
     def setting(self, key, default=None):
         with self.connection() as db:
@@ -131,6 +157,8 @@ class Store:
         with self.connection() as db:
             for tid in ids:
                 row = db.execute('SELECT tags FROM tracks WHERE id=?', (tid,)).fetchone()
+                if row is None:
+                    raise KeyError(f'Track {tid} is no longer in the catalog')
                 before = row[0]
                 tags = json.loads(before)
                 tags.update(changes)
@@ -171,9 +199,7 @@ class Store:
                 if folders is not None and not any(Path(windows_path(row['path'])).is_relative_to(Path(windows_path(p))) for p in folders):
                     continue
                 try:
-                    exists = Path(row['path']).stat().st_mode
-                    import stat
-                    available = stat.S_ISREG(exists)
+                    available = stat.S_ISREG(Path(row['path']).stat().st_mode)
                 except (FileNotFoundError, NotADirectoryError):
                     available = False
                 except OSError:

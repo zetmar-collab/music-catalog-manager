@@ -26,6 +26,9 @@ class PlaybackBar(QWidget):
         self.context = context
         self.queue_context = None
         self.request_queue = None
+        self.restore_pending = False
+        self.held = None
+        self.counted = True
         self.failed_entries = set()
         self.skipped = []
         self.pending_position = 0
@@ -168,7 +171,14 @@ class PlaybackBar(QWidget):
         self.update_controls()
 
     def save_session(self):
+        # An unfinished restore must not overwrite the stored session with an empty queue.
+        if self.restore_pending:
+            return
         from music_catalog_manager.services import session
+        if self.held is not None:
+            queue, current, position, context = self.held
+            session.save(self.store, queue, current, position, context)
+            return
         session.save(self.store, self.queue, self.current,
                      self.player.position() if self.player else self.pending_position, self.queue_context)
 
@@ -279,6 +289,7 @@ class PlaybackBar(QWidget):
         artist = record['tags'].get('artist')
         self.now_playing.setText((artist + ' — ' if artist else '') + title)
         self.now_playing.setToolTip(str(path))
+        self.counted = False
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.player.play()
         self.update_controls()
@@ -309,6 +320,17 @@ class PlaybackBar(QWidget):
             self.play_current()
         elif chosen:
             self.play_track(chosen[0])
+        self.update_controls()
+
+    def pause_or_resume(self):
+        """Pause or resume the current queue without rebuilding it from the visible view."""
+        if self.busy or self.player is None or self.player.source().isEmpty():
+            return
+        if self.player.playbackState() == self.player.PlaybackState.PlayingState:
+            self.cancel_advance()
+            self.player.pause()
+        else:
+            self.player.play()
         self.update_controls()
 
     def stop(self):
@@ -353,9 +375,26 @@ class PlaybackBar(QWidget):
             QTimer.singleShot(0, callback)
 
     def set_busy(self, busy):
+        """File operations release the player but keep the queue and position for later."""
+        if busy and not self.busy and self.queue:
+            position = self.player.position() if self.player else self.pending_position
+            self.held = (list(self.queue), self.current, position, self.queue_context)
         self.busy = busy
         if busy:
             self.release()
+        elif self.held is not None:
+            queue, current, position, context = self.held
+            self.held = None
+            # Restored or cleared catalogs can reuse IDs: keep only records with the same file.
+            from music_catalog_manager.services.session import reconcile
+            kept, self.current = reconcile(self.store, queue, current)
+            self.queue = kept
+            self.pending_position = position if self.current >= 0 else 0
+            self.current = self.current if self.current >= 0 else (0 if kept else -1)
+            self.queue_context = context
+            self.failed_entries.clear()
+            if self.queue:
+                self.now_playing.setText(tr('Playback stopped for a file operation. Press Play to continue.'))
         self.update_controls()
 
     def previous(self):
@@ -396,6 +435,7 @@ class PlaybackBar(QWidget):
             return
         self.cancel_advance()
         if self.repeat.currentData() == 'one':
+            self.counted = False
             self.player.setPosition(0)
             self.player.play()
         else:
@@ -424,10 +464,24 @@ class PlaybackBar(QWidget):
             self.player.setPosition(position)
 
     def position_changed(self, position):
+        self.count_play(position)
         if not self.seek.isSliderDown():
             self.seek.setValue(min(position, self.seek.maximum()))
         duration = self.player.duration() if self.player else 0
         self.clock.setText(timestamp(position) + ' / ' + timestamp(duration))
+
+    def count_play(self, position):
+        """Record one play per start of a track once enough of it was heard (local statistics only)."""
+        if self.counted or self.player is None or not 0 <= self.current < len(self.queue):
+            return
+        from music_catalog_manager.services import stats
+        limit = stats.threshold(self.player.duration())
+        if limit is not None and position >= limit:
+            self.counted = True
+            try:
+                stats.record_play(self.store, self.queue[self.current]['id'], self.player.duration() / 1000)
+            except Exception as exc:
+                self.store.log('stats_error', after=str(exc))
 
     def duration_changed(self, duration):
         self.seek.setRange(0, min(duration, 2_147_483_647))

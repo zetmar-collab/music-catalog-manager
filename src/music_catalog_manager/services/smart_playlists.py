@@ -3,7 +3,9 @@ import json
 import uuid
 from music_catalog_manager.database.store import WRITABLE_FIELDS
 
-FIELDS = (*WRITABLE_FIELDS, 'format', 'duration', 'available', 'dirty', 'artwork')
+FIELDS = (*WRITABLE_FIELDS, 'format', 'duration', 'available', 'dirty', 'artwork', 'favorite', 'plays', 'days_since_played')
+STATISTICS = {'favorite': 't.favorite', 'plays': '(SELECT count(*) FROM plays p WHERE p.track_id=t.id)',
+              'days_since_played': "(SELECT julianday('now')-julianday(max(p.played)) FROM plays p WHERE p.track_id=t.id)"}
 OPERATORS = ('contains', 'equals', 'empty', 'greater', 'less')
 
 
@@ -22,6 +24,8 @@ def compile_rules(definition):
         key = f't.{field}' if field in ('format', 'duration', 'available', 'dirty') else f"coalesce(json_extract(t.tags,'$.{field}'),'')"
         if field == 'artwork':
             key = "coalesce(a.path,'')"
+        elif field in STATISTICS:
+            key = STATISTICS[field]
         if operator == 'empty':
             expressions.append(f"coalesce(CAST({key} AS TEXT),'')=''")
         elif operator in ('greater', 'less'):

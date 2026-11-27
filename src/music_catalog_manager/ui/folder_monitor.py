@@ -1,5 +1,5 @@
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer
-from music_catalog_manager.services.folder_watch import snapshot
+from music_catalog_manager.services.folder_watch import INTERVALS, from_catalog, snapshot
 from music_catalog_manager.services.scanner import scan
 from music_catalog_manager.ui.worker import Worker
 
@@ -41,10 +41,10 @@ class FolderMonitor(QObject):
         self.watcher.addPaths(list(wanted - existing)) if wanted - existing else None
         previous = self.state
         def work(cancel, progress):
-            state, changed, errors = snapshot(roots, previous, cancel)
-            # First enable performs one reconciliation; subsequent scans are scoped.
-            if previous is None:
-                changed = {r['id']: [r['path']] for r in roots}
+            # The first poll compares the disk with the catalog, so only changed folders are rescanned.
+            catalog = previous is None
+            known = from_catalog(window.store, roots) if catalog else previous
+            state, changed, errors = snapshot(roots, known, cancel, catalog=catalog)
             for rid, folders in changed.items():
                 scan(window.store, rid, cancel, progress, window.store.setting('hashes', False), folders)
             return state, bool(changed), errors
@@ -65,7 +65,11 @@ class FolderMonitor(QObject):
         self.job.deleteLater()
         self.job = None
         if not self.window.closing:
-            self.timer.start(30000)
+            self.timer.start(self.interval() * 1000)
+
+    def interval(self):
+        value = self.window.store.setting('watch_interval', 120)
+        return value if value in INTERVALS else 120
 
     def stop(self):
         self.timer.stop()

@@ -1,5 +1,4 @@
 """Read-only PE import/export diagnostic (requires build dependency pefile)."""
-import os
 from pathlib import Path
 import pefile
 

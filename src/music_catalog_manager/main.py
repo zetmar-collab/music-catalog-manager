@@ -15,7 +15,7 @@ def main():
     from PySide6.QtCore import QTimer, QLockFile
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication, QMessageBox
-    from music_catalog_manager.database.store import Store
+    from music_catalog_manager.database.store import SCHEMA_VERSION, Store
     from music_catalog_manager import __version__
     from music_catalog_manager.ui.window import MainWindow
     app = QApplication(sys.argv[:1])
@@ -63,7 +63,7 @@ def main():
                 'smart_playlists': callable(getattr(window, 'smart_playlists_dialog', None)),
                 'portable_collection': callable(getattr(window, 'create_portable_collection', None)),
                 'version': __version__, 'playback_controls': hasattr(window, 'playback'),
-                'add_folder_label': window.action_buttons[0].text(), 'schema': 2, 'icon_loaded': not window.windowIcon().isNull(),
+                'add_folder_label': window.action_buttons[0].text(), 'schema': SCHEMA_VERSION, 'icon_loaded': not window.windowIcon().isNull(),
                 'help_languages': [lang for lang in ('pl', 'en') if help_path(lang).is_file()],
                 'playlist_grouping': window.group.count() == 5,
                 'cover_search': hasattr(window, 'cover_online_button'),

@@ -42,6 +42,9 @@ def read(path):
         val = tags.get(key, [])
         if kind == 'id3':
             frames = tags.getall(key) if audio.tags else []
+            if key == 'COMM':
+                # iTunNORM/iTunSMPB and other described comments are technical data, not the user comment.
+                frames = [f for f in frames if f.desc == '']
             val = frames[0].text if frames else []
         if val:
             value = val[0]
@@ -127,7 +130,11 @@ def _modify(path, changes, image=None):
             continue
         if kind == 'id3':
             key = ID3[field]
-            tags.delall(key)
+            if key == 'COMM':
+                for name in [k for k, frame in tags.items() if k.startswith('COMM:') and frame.desc == '']:
+                    del tags[name]
+            else:
+                tags.delall(key)
             if value:
                 cls = getattr(id3, key)
                 tags.add(cls(encoding=3, text=[value], **({'lang': 'eng', 'desc': ''} if key == 'COMM' else {})))

@@ -1,29 +1,19 @@
 import json
 from PySide6.QtCore import Qt
-from music_catalog_manager.ui.window import TrackModel, Filter
+from music_catalog_manager.services.library import Library
+from music_catalog_manager.ui.models import TrackModel
 
 
-def test_unicode_filter_sort_and_duplicates():
+def test_unicode_search_sort_and_duplicates(store):
+    with store.connection() as db:
+        for i, artist in enumerate(('Żółć', 'Łódź', 'ŻÓŁĆ')):
+            db.execute('INSERT INTO tracks(path,format,duration,sha256,tags) VALUES(?,?,?,?,?)',
+                       (f'c:/m/{i}.mp3', 'MP3', 3 - i, 'same' if i != 1 else 'other', json.dumps({'artist': artist, 'title': str(i)})))
+    library = Library(store)
+    rows, count = library.page(query='żółć', sort='duration')
+    assert count == 2 and [r['tags']['title'] for r in rows] == ['2', '0']
+    assert library.page(filters={'artist': 'łÓDŹ'})[1] == 1
+    assert library.page(duplicates=True)[1] == 2
     model = TrackModel()
-    rows = []
-    for i, artist in enumerate(('Żółć', 'Łódź', 'ŻÓŁĆ')):
-        rows.append(dict(id=i, tags={'artist': artist, 'title': str(i)}, path=f'{i}.mp3',
-            format='MP3', root_id=1, duration=3-i, sha256='same' if i != 1 else 'other', available=1, dirty=0))
     model.replace(rows)
-    proxy = Filter()
-    proxy.setSourceModel(model)
-    proxy.query = 'żółć'
-    proxy.invalidate()
-    assert proxy.rowCount() == 2
-    proxy.filters = {'format': 'MP3'}
-    proxy.sort(5, Qt.AscendingOrder)
-    assert proxy.index(0, 0).data() == '2'
-    proxy.query = ''
-    proxy.filters = {'artist': 'łÓDŹ'}
-    proxy.invalidate()
-    assert proxy.rowCount() == 1
-    proxy.filters = {}
-    proxy.duplicates = True
-    proxy.hashes = {'same'}
-    proxy.invalidate()
-    assert proxy.rowCount() == 2
+    assert model.index(0, 5).data(Qt.UserRole) == 1

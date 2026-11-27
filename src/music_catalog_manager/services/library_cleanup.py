@@ -47,7 +47,7 @@ def remove(store, root_id=None, cancel=None, progress=None):
         if cancel is not None:
             db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
         if root_id is None:
-            for table in ('playlist_tracks', 'playlists', 'artwork', 'audio_backups', 'operation_history',
+            for table in ('plays', 'playlist_tracks', 'playlists', 'artwork', 'audio_backups', 'operation_history',
                           'scan_jobs', 'tracks', 'library_roots'):
                 backup.check_cancel(cancel)
                 db.execute('DELETE FROM ' + table)

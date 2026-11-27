@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import stat
 import uuid
 from pathlib import Path
 from threading import Event

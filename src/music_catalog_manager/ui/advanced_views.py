@@ -1,13 +1,12 @@
 """Editors for optional collection features."""
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QComboBox,
-    QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget, QFileDialog, QMessageBox, QCheckBox)
+    QVBoxLayout, QHBoxLayout, QTableWidget, QFileDialog, QMessageBox)
 from music_catalog_manager.ui.models import tr
 from music_catalog_manager.services import smart_playlists
 
 
 class AdvancedViews:
     def create_portable_collection(self):
-        from pathlib import Path
         from music_catalog_manager.services import portable_backup
         path, _ = QFileDialog.getSaveFileName(self, tr('Portable collection backup'), str(self.store.profile / 'Collection.zip'), 'ZIP (*.zip)')
         if path:
