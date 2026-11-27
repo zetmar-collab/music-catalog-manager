@@ -10,7 +10,11 @@
       "Import M3U, M3U8, PLS, WPL and XSPF playlists, including subfolders.",
       "Search online for album covers or choose an image from disk.",
       "Catalog backups and safe removal of folders or the entire library.",
-      "Polish and English interface and offline help."
+      "Polish and English interface and offline help.",
+      "Favorites, play counts and listening statistics.",
+      "Search syntax such as artist:Name year:>1990, saved as smart playlists.",
+      "Compare catalog and file tags; find and replace in tags with undo.",
+      "Copy playlists to a USB drive or phone and organize files into folders."
     ],
     "keywords": [
       "music catalog",
@@ -21,7 +25,7 @@
       "music library",
       "MP3 FLAC"
     ],
-    "release": "Fixed continuous playback of albums and folders. Changing the library view now builds the correct queue across all table pages and automatically advances to the next track. Improved end-of-track transitions, repeat modes and consecutive queue entries for the same file."
+    "release": "New: favorites and listening statistics, search syntax (artist:, year:>1990, is:favorite), comparison of catalog and file tags, find and replace in tags, profile check and repair, copying playlists to a device, organizing files into folders with undo, and global keyboard media keys. Fixes: the playback session is restored reliably, backups work when a cached cover is missing, iTunes comment data is preserved, the queue survives file operations and folder monitoring is lighter. The catalog is upgraded on first start after an automatic backup."
   },
   "pl-PL": {
     "short": "Uporządkuj muzykę na komputerze: katalog, odtwarzacz, tagi, playlisty i okładki albumów.",
@@ -34,7 +38,11 @@
       "Import M3U, M3U8, PLS, WPL i XSPF, również z podfolderów.",
       "Wyszukiwanie okładek online oraz dodawanie obrazu z dysku.",
       "Kopie katalogu oraz usuwanie folderu lub całej biblioteki z kopią bezpieczeństwa.",
-      "Interfejs i pomoc offline w języku polskim i angielskim."
+      "Interfejs i pomoc offline w języku polskim i angielskim.",
+      "Ulubione, liczniki odtworzeń i statystyki odsłuchań.",
+      "Wyszukiwanie z operatorami, np. artist:Nazwa year:>1990, z zapisem jako inteligentna playlista.",
+      "Porównanie tagów katalogu i plików; znajdź i zamień w tagach z cofaniem.",
+      "Kopiowanie playlist na pendrive lub telefon i porządkowanie plików w folderach."
     ],
     "keywords": [
       "katalog muzyki",
@@ -45,6 +53,6 @@
       "biblioteka muzyczna",
       "MP3 FLAC"
     ],
-    "release": "Poprawiono ciągłe odtwarzanie albumów i folderów. Po zmianie widoku program tworzy właściwą kolejkę, uwzględniając wszystkie strony tabeli, i automatycznie przechodzi do następnego utworu. Usprawniono przejścia na końcu nagrania, powtarzanie oraz obsługę kolejnych wpisów tego samego pliku."
+    "release": "Nowości: ulubione i statystyki odsłuchań, wyszukiwanie z operatorami (artist:, year:>1990, is:favorite), porównanie tagów katalogu i plików, znajdź i zamień w tagach, sprawdzanie i naprawa profilu, kopiowanie playlist na urządzenie, porządkowanie plików w folderach z cofaniem oraz globalne klawisze multimedialne. Poprawki: niezawodne przywracanie sesji odtwarzania, kopie zapasowe mimo brakującej okładki w cache, zachowanie danych komentarzy iTunes, kolejka zachowana podczas operacji na plikach i lżejsze monitorowanie folderów. Katalog jest uaktualniany przy pierwszym uruchomieniu po automatycznej kopii."
   }
 }

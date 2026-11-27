@@ -14,7 +14,7 @@ Aktualne wydanie: **0.6.0**, Windows 10/11 x64. Instrukcja nowych funkcji PL/EN:
 
 Archiwalne wydania: [0.4.0](https://github.com/zetmar-collab/music-catalog-manager/releases/tag/v0.4.0), [0.2.0](https://github.com/zetmar-collab/music-catalog-manager/releases/tag/v0.2.0), [0.1.0](https://github.com/zetmar-collab/music-catalog-manager/releases/tag/v0.1.0).
 
-Aktualizacja Microsoft Store 1.6.0.0 została wysłana 13 listopada 2026 r.; przy wysyłaniu Partner Center potwierdził status **In certification / Pre-processing**. [Zapis zgłoszenia](reports/store-update-1.6.0.0.json).
+Aktualizacja Microsoft Store 1.7.0.0 (aplikacja 0.7.0) została wysłana 27 listopada 2026 r.; Partner Center potwierdził status **In certification / Pre-processing**. [Zapis zgłoszenia](reports/store-update-1.7.0.0.json). Poprzednia: [1.6.0.0](reports/store-update-1.6.0.0.json).
 
 Lokalne pakiety MSIX x64 są w `dist/MSIX-1.6.0.0`: niepodpisany do Microsoft Store i podpisany do testów. Wersja pakietu 1.6.0.0 zawiera aplikację 0.6.0. [Instrukcja MSIX i dane tożsamości](docs/MSIX.md) opisuje budowanie, certyfikat, instalację testową i dalszą walidację WACK.
 

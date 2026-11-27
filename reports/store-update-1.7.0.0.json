@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-27",
+  "product": "Music Catalog Manager",
+  "store_id": "9P44BDRDZFJX",
+  "app_version": "0.7.0",
+  "package_version": "1.7.0.0",
+  "submission_id": "1152921505702525836",
+  "submission_number": 4,
+  "submitted": true,
+  "status": "In certification",
+  "phase": "Pre-processing",
+  "package_validation": "Validated",
+  "package_uploaded_by": "user",
+  "listing_languages_updated": ["en-US", "pl-PL"],
+  "updated_listing_fields": ["What's new in this version", "Product features (4 added)"],
+  "certification_notes_saved": true,
+  "certification_notes_save_confirmation": "Successfully saved.",
+  "certification_notes_source": "docs/store-submission/CERTIFICATION-NOTES-1.7.0.0.txt",
+  "publish_after_certification": true,
+  "unchanged": ["Pricing and availability", "Properties", "Age ratings", "Description", "Screenshots"],
+  "screenshot": "reports/store-certification-1.7.0.0.jpg",
+  "partner_center_url": "https://partner.microsoft.com/en-us/dashboard/products/9P44BDRDZFJX/overview"
+}
