@@ -1,14 +1,21 @@
 ﻿{
-    "version":  "1.5.0.0",
-    "profile":  "C:\\Users\\Marek\\Codex\\Katalog\\build\\msix-acceptance-9ef29ae2c5c840b5a159787441d9f1a0",
+    "version":  "1.7.0.0",
+    "profile":  "C:\\Users\\Marek\\Codex\\Katalog\\build\\msix-acceptance-e43cc9e617fa48288a4c914b5b4d0a21",
     "installed":  true,
     "activation":  true,
     "smoke":  {
                   "window_visible":  true,
-                  "version":  "0.5.0",
+                  "build":  {
+                                "version":  "0.7.0",
+                                "msix_version":  "1.7.0.0",
+                                "source_sha256":  "e874fde0159b7bc06177f8d4e0ee26fe4c414a1d5677c891f70b959e9fd7a472"
+                            },
+                  "smart_playlists":  true,
+                  "portable_collection":  true,
+                  "version":  "0.7.0",
                   "playback_controls":  true,
                   "add_folder_label":  "Dodaj folder",
-                  "schema":  2,
+                  "schema":  3,
                   "icon_loaded":  true,
                   "help_languages":  [
                                          "pl",
@@ -20,5 +27,5 @@
               },
     "uninstalled":  true,
     "package_family_name":  "MarekZettel-zetmar.MusicCatalogManager_411qrz2m02jw4",
-    "package_full_name":  "MarekZettel-zetmar.MusicCatalogManager_1.5.0.0_x64__411qrz2m02jw4"
+    "package_full_name":  "MarekZettel-zetmar.MusicCatalogManager_1.7.0.0_x64__411qrz2m02jw4"
 }

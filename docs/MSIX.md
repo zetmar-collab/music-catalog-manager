@@ -57,7 +57,7 @@ Skrypt budujący używa Windows SDK 10.0.26100.0, tworzy grafiki z istniejącej 
 
 Test akceptacyjny odmawia zastąpienia istniejącej instalacji. Instaluje podpisany MSIX, sprawdza PFN, uruchamia aplikację przez IApplicationActivationManager z osobnym profilem, sprawdza wynik i usuwa wyłącznie testową instalację.
 
-Dla 1.7.0.0 (27.11.2026) potwierdzono walidację MakeAppx, zgodność zawartości obu pakietów (różnią się tylko plikami podpisu), tożsamość i wersję w manifeście, test startu EXE zgodnego z odciskiem źródeł oraz podpis SignTool. Testu instalacji i aktywacji (`scripts	est_msix.ps1`) dla 1.7.0.0 nie uruchamiano. PFN pozostaje zgodny z podanym przez Partner Center. Pełny Windows App Certification Kit (WACK) nie był uruchamiany — wymaga sesji z uprawnieniami administratora. Przed wysłaniem można wykonać:
+Dla 1.7.0.0 (27.11.2026) potwierdzono walidację MakeAppx, zgodność zawartości obu pakietów (różnią się tylko plikami podpisu), tożsamość i wersję w manifeście, test startu EXE zgodnego z odciskiem źródeł oraz podpis SignTool. Test `scripts	est_msix.ps1` dla 1.7.0.0 przeszedł: instalacja podpisanego pakietu, zgodny PFN, uruchomienie przez IApplicationActivationManager z osobnym profilem (wersja 0.7.0, schemat 3) i deinstalacja (`reports/msix-acceptance.json`). PFN pozostaje zgodny z podanym przez Partner Center. Pełny Windows App Certification Kit (WACK) nie był uruchamiany — wymaga sesji z uprawnieniami administratora. Przed wysłaniem można wykonać:
 
 ```powershell
 $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
