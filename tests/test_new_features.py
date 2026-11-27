@@ -272,3 +272,25 @@ def test_window_actions_for_new_features(store, tmp_path, audio_factory, monkeyp
         bar.player, bar.queue, bar.current = None, [], -1
     finally:
         window.close()
+
+
+def test_organize_undo_rejects_untrusted_records(store, tmp_path, audio_factory):
+    from music_catalog_manager.services import backup
+    root, rid, rows = catalog(store, tmp_path, audio_factory, ('in/one.mp3',))
+    outside = tmp_path / 'outside.txt'
+    outside.write_text('keep')
+    forged = dict(id='x', moves=[(rows[0]['id'], str(tmp_path / 'stolen.mp3'), rows[0]['path'])],
+                  extras=[(str(tmp_path / 'elsewhere.txt'), str(outside))])
+    with pytest.raises(ValueError):
+        organize_files.undo(store, forged)
+    assert outside.read_text() == 'keep' and Path(rows[0]['path']).is_file()
+    store.edit([rows[0]['id']], {'artist': 'Band', 'album': 'Live', 'title': 'Intro'})
+    plan = organize_files.preview([store.track(rows[0]['id'])], organize_files.DEFAULT_TEMPLATE, root, store.roots())
+    organize_files.execute(store, plan)
+    record = organize_files.last_operation(store)
+    tampered = dict(record, extras=[(str(outside.with_name('x.txt')), str(outside))])
+    with pytest.raises(ValueError):
+        organize_files.undo(store, tampered)
+    backup.create(store, tmp_path / 'copy.zip')
+    backup.restore(store, tmp_path / 'copy.zip')
+    assert organize_files.last_operation(store) is None

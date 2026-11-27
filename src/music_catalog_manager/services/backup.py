@@ -207,6 +207,9 @@ def restore(store, path, cancel=None, progress=None):
         from music_catalog_manager.database.store import Store
         prepared = Store(staging, backup_before_upgrade=False)
         prepared.mark_availability(cancel=cancel)
+        # Pending file-operation undo records only apply to the files of the profile that created them.
+        with prepared.connection() as db:
+            db.execute("DELETE FROM settings WHERE key='last_organize'")
         # Cache is content-addressed: adding new images cannot invalidate existing references.
         for image in (staging / 'artwork').glob('*.jpg') if (staging / 'artwork').exists() else []:
             check_cancel(cancel)

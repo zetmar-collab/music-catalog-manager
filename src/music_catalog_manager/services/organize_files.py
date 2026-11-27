@@ -150,16 +150,45 @@ def last_operation(store):
     return record if isinstance(record, dict) and record.get('moves') else None
 
 
+def verified(db, operation, roots):
+    """The stored record is untrusted (it may come from a restored backup): accept only moves that match
+    this operation's history rows, stay inside registered library folders, and folder.jpg next to them."""
+    def inside(path):
+        return owner(normalized(path), roots) is not None
+    operation_id = operation.get('id')
+    if not isinstance(operation_id, str):
+        raise ValueError('Invalid file organization record')
+    history = {(r['track_id'], json.loads(r['before_data']), json.loads(r['after_data'])) for r in db.execute(
+        "SELECT track_id,before_data,after_data FROM operation_history WHERE kind='organize' AND operation_id=?", (operation_id,))}
+    moves = []
+    for item in operation.get('moves', []):
+        tid, source, destination = item
+        if (tid, source, destination) not in history or not inside(source) or not inside(destination):
+            raise ValueError('File organization record does not match the history')
+        moves.append((tid, source, destination))
+    folders = {(normalized(Path(s).parent), normalized(Path(d).parent)) for _, s, d in moves}
+    extras = []
+    for source, destination in operation.get('extras', []):
+        source, destination = Path(source), Path(destination)
+        if source.name.casefold() != 'folder.jpg' or destination.name.casefold() != 'folder.jpg' \
+                or (normalized(source.parent), normalized(destination.parent)) not in folders \
+                or not inside(source) or not inside(destination):
+            raise ValueError('File organization record does not match the history')
+        extras.append((source, destination))
+    return moves, extras
+
+
 def undo(store, operation, cancel=None, progress=None):
     """Move files back while each one is still at its organized location; returns the number restored."""
     from music_catalog_manager.services.backup import check_cancel
     roots = store.roots()
     restored = 0
     with store.connection() as db:
-        for source, destination in reversed(operation.get('extras', [])):
-            if Path(destination).is_file() and not Path(source).exists():
-                move(Path(destination), Path(source))
-        for index, (tid, source, destination) in enumerate(reversed(operation['moves'])):
+        moves, extras = verified(db, operation, roots)
+        for source, destination in reversed(extras):
+            if destination.is_file() and not source.exists():
+                move(destination, source)
+        for index, (tid, source, destination) in enumerate(reversed(moves)):
             check_cancel(cancel)
             row = db.execute('SELECT path FROM tracks WHERE id=?', (tid,)).fetchone()
             if not row or row['path'] != normalized(destination) or not Path(destination).is_file() or Path(source).exists():
