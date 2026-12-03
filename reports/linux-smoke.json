@@ -1,0 +1,22 @@
+{
+  "window_visible": true,
+  "build": {
+    "version": "0.8.0",
+    "msix_version": "1.8.0.0",
+    "source_sha256": "c2e5b83877465fe58738e1f45d1f6f7fdd1102bc37338dc20085f922052b3e04"
+  },
+  "smart_playlists": true,
+  "portable_collection": true,
+  "version": "0.8.0",
+  "playback_controls": true,
+  "add_folder_label": "Add folder",
+  "schema": 3,
+  "icon_loaded": true,
+  "help_languages": [
+    "pl",
+    "en"
+  ],
+  "playlist_grouping": true,
+  "cover_search": true,
+  "catalog_cleanup": true
+}

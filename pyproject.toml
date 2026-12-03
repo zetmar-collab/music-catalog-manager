@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "music-catalog-manager"
 dynamic = ["version"]
-description = "Local music library catalog for Windows"
+description = "Local music library catalog for Windows and Linux"
 requires-python = ">=3.12,<3.13"
 license = "GPL-3.0-or-later"
 dependencies = ["PySide6-Essentials==6.12.0", "PySide6-Addons==6.12.0", "mutagen==1.48.1", "httpx==0.28.1", "Pillow==13.0.0"]
@@ -26,7 +26,7 @@ version = {attr = "music_catalog_manager.__version__"}
 select = ["E9", "F63", "F7", "F82", "F401", "F811"]
 
 [tool.mypy]
-files = ["src/music_catalog_manager/services/replaygain.py", "src/music_catalog_manager/services/search_query.py", "src/music_catalog_manager/services/tag_replace.py", "src/music_catalog_manager/services/tag_diff.py", "src/music_catalog_manager/services/stats.py", "src/music_catalog_manager/services/device_export.py", "src/music_catalog_manager/services/organize_files.py", "src/music_catalog_manager/services/profile_check.py", "src/music_catalog_manager/services/tag_writer.py", "src/music_catalog_manager/services/smart_playlists.py", "src/music_catalog_manager/services/folder_watch.py", "src/music_catalog_manager/services/session.py"]
+files = ["src/music_catalog_manager/services/replaygain.py", "src/music_catalog_manager/services/search_query.py", "src/music_catalog_manager/services/tag_replace.py", "src/music_catalog_manager/services/tag_diff.py", "src/music_catalog_manager/services/stats.py", "src/music_catalog_manager/services/device_export.py", "src/music_catalog_manager/services/organize_files.py", "src/music_catalog_manager/services/profile_check.py", "src/music_catalog_manager/services/tag_writer.py", "src/music_catalog_manager/services/smart_playlists.py", "src/music_catalog_manager/services/folder_watch.py", "src/music_catalog_manager/services/session.py", "src/music_catalog_manager/services/automatic_backup.py", "src/music_catalog_manager/services/task_history.py", "src/music_catalog_manager/services/saved_views.py", "src/music_catalog_manager/services/regex_worker.py"]
 follow_imports = "silent"
 ignore_missing_imports = true
 check_untyped_defs = true

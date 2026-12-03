@@ -51,13 +51,15 @@ def remove(store, root_id=None, cancel=None, progress=None):
                           'scan_jobs', 'tracks', 'library_roots'):
                 backup.check_cancel(cancel)
                 db.execute('DELETE FROM ' + table)
-            db.execute("DELETE FROM settings WHERE key IN ('playlist_imports','playlist_revisions','playback_session','library_view','smart_playlists')")
+            db.execute("DELETE FROM settings WHERE key IN ('playlist_imports','playlist_revisions','playback_session','library_view','smart_playlists','playlist_append_undo')")
         else:
             # Remove references before tracks: audio_backups intentionally has no cascade.
             store.reconcile_roots(db)
             for table in ('audio_backups', 'operation_history'):
                 backup.check_cancel(cancel)
                 db.execute(f'DELETE FROM {table} WHERE track_id IN (SELECT id FROM tracks WHERE root_id=?)', (root_id,))
+            from music_catalog_manager.services.playlist_revisions import forget
+            forget(db, track_ids=[r[0] for r in db.execute('SELECT id FROM tracks WHERE root_id=?', (root_id,))])
             db.execute('DELETE FROM tracks WHERE root_id=?', (root_id,))
             db.execute('DELETE FROM scan_jobs WHERE root_id=?', (root_id,))
             db.execute('DELETE FROM library_roots WHERE id=?', (root_id,))

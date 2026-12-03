@@ -31,7 +31,12 @@ def save(store, name, ids, playlist_id=None):
     with store.connection() as db:
         if playlist_id is None:
             playlist_id = db.execute('INSERT INTO playlists(name) VALUES(?)', (name,)).lastrowid
+            from music_catalog_manager.services.playlist_revisions import forget
+            forget(db, playlist_id)
         else:
+            from music_catalog_manager.services.playlist_revisions import remember
+            old = [r[0] for r in db.execute('SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position', (playlist_id,))]
+            remember(db, playlist_id, name, old)
             db.execute('UPDATE playlists SET name=? WHERE id=?', (name, playlist_id))
             db.execute('DELETE FROM playlist_tracks WHERE playlist_id=?', (playlist_id,))
         for position, tid in enumerate(ids):
@@ -53,11 +58,55 @@ def tracks(store, playlist_id, cancel=None):
 
 def remove(store, playlist_id):
     with store.connection() as db:
+        from music_catalog_manager.services.playlist_revisions import forget
+        forget(db, playlist_id)
         db.execute('DELETE FROM playlists WHERE id=?', (playlist_id,))
         row = db.execute("SELECT value FROM settings WHERE key='playlist_imports'").fetchone()
         if row:
             registry = {path: pid for path, pid in json.loads(row[0]).items() if pid != playlist_id}
             db.execute("UPDATE settings SET value=? WHERE key='playlist_imports'", (json.dumps(registry),))
+
+
+def append(store, playlist_id, ids, unique=False):
+    """Append in selection order and keep an undo record that cannot overwrite later edits."""
+    from music_catalog_manager.services.playlist_revisions import remember
+    with store.connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute('SELECT name FROM playlists WHERE id=?', (playlist_id,)).fetchone()
+        if not row:
+            raise KeyError(playlist_id)
+        before = [r[0] for r in db.execute('SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position', (playlist_id,))]
+        after, seen = list(before), set(before)
+        for tid in ids:
+            if not unique or tid not in seen:
+                after.append(tid)
+                seen.add(tid)
+        remember(db, playlist_id, row[0], before)
+        revision = json.loads(db.execute("SELECT value FROM settings WHERE key='playlist_revisions'").fetchone()[0])[str(playlist_id)][-1]
+        db.executemany('INSERT INTO playlist_tracks VALUES(?,?,?)', ((playlist_id, tid, i) for i, tid in enumerate(after[len(before):], len(before))))
+        record = dict(id=playlist_id, name=row[0], after=after, revision=revision)
+        db.execute("INSERT OR REPLACE INTO settings VALUES('playlist_append_undo',?)", (json.dumps(record),))
+    return len(after) - len(before)
+
+
+def undo_append(store):
+    from music_catalog_manager.services.playlist_revisions import remember
+    record = store.setting('playlist_append_undo')
+    if not record:
+        return False
+    with store.connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        pid = record['id']
+        row = db.execute('SELECT name FROM playlists WHERE id=?', (pid,)).fetchone()
+        current = [r[0] for r in db.execute('SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position', (pid,))]
+        if not row or row[0] != record['name'] or current != record['after']:
+            raise ValueError('Playlist changed. Use playlist revisions to review its history.')
+        remember(db, pid, row[0], current)
+        ids = record['revision']['ids']
+        db.execute('DELETE FROM playlist_tracks WHERE playlist_id=?', (pid,))
+        db.executemany('INSERT INTO playlist_tracks VALUES(?,?,?)', ((pid, tid, i) for i, tid in enumerate(ids)))
+        db.execute("DELETE FROM settings WHERE key='playlist_append_undo'")
+    return True
 
 
 def export_m3u(path, rows):

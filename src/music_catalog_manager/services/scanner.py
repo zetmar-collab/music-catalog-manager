@@ -105,6 +105,9 @@ def scan(store, root_id, cancel=None, progress=None, hashes=False, folders=None)
                             cache_image(store, tid, data['image'])
                         except Exception as exc:
                             error(exc)
+                    else:
+                        with store.connection() as db:
+                            db.execute("DELETE FROM artwork WHERE track_id=? AND source='embedded'", (tid,))
                 except Exception as exc:
                     if cancel.is_set():
                         break

@@ -33,6 +33,10 @@ try {
     if (-not $SmokeProcess.WaitForExit(30000)) { Stop-Process -Id $SmokeProcess.Id; throw 'EXE startup did not finish within 30 seconds' }
     $SmokeProcess.Refresh()
     if ($SmokeProcess.ExitCode -ne 0) { throw 'EXE smoke test failed' }
+    $RegexProcess = Start-Process -FilePath 'dist\MusicCatalogManager\MusicCatalogManager.exe' -ArgumentList @('--verify-regex', '--profile', ('"' + $SmokeProfile + '"')) -WindowStyle Hidden -PassThru
+    if (-not $RegexProcess.WaitForExit(30000)) { Stop-Process -Id $RegexProcess.Id; throw 'Packaged regex timeout' }
+    $RegexProcess.Refresh()
+    if ($RegexProcess.ExitCode -ne 0) { throw 'Packaged regex verification failed' }
     & $PythonExe scripts\make_playback_fixture.py
     if ($LASTEXITCODE -ne 0) { throw 'Playback fixture generation failed' }
     $PlaybackProcess = Start-Process -FilePath 'dist\MusicCatalogManager\MusicCatalogManager.exe' -ArgumentList @('--verify-playback', 'build\playback-smoke-audio', '--profile', ('"' + $SmokeProfile + '"')) -WindowStyle Hidden -PassThru

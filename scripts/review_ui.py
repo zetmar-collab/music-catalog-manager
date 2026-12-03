@@ -53,14 +53,38 @@ def main():
     QTimer.singleShot(50, capture)
     QTimer.singleShot(10000, loop.quit)
     loop.exec()
-    for name, handler in [('albums', window.albums_dialog), ('playlists', window.playlists_dialog), ('folders', window.folders_dialog), ('backups', window.backups_dialog)]:
+    for name, handler in [('albums', window.albums_dialog), ('playlists', window.playlists_dialog), ('folders', window.folders_dialog), ('backups', window.backups_dialog),
+            ('help', window.show_help), ('editor', window.edit_tags), ('automatic-backups', window.automatic_backup_settings),
+            ('saved-views', window.saved_views_dialog), ('tasks', window.task_history_dialog), ('commands', window.command_palette)]:
+        if window.loading_library:
+            ready_loop = QEventLoop()
+            ready_timer = QTimer()
+            ready_timer.timeout.connect(lambda: ready_loop.quit() if not window.loading_library else None)
+            ready_timer.start(20)
+            QTimer.singleShot(10000, ready_loop.quit)
+            ready_loop.exec()
+            ready_timer.stop()
+        if window.model.rowCount():
+            window.table.selectRow(0)
+        captured = [False]
+        dialog_loop = QEventLoop()
         def close_dialog(name=name):
             dialog = app.activeModalWidget()
             if dialog:
                 dialog.grab().save(str(output / (name + '.png')))
+                area = dialog.screen().availableGeometry()
+                result[name + '_frame_fits'] = area.contains(dialog.frameGeometry())
+                captured[0] = True
                 dialog.reject()
+                dialog_loop.quit()
+            elif not captured[0]:
+                QTimer.singleShot(30, close_dialog)
         QTimer.singleShot(100, close_dialog)
         handler()
+        if not captured[0]:
+            QTimer.singleShot(10000, dialog_loop.quit)
+            dialog_loop.exec()
+    result['passed'] = result['passed'] and all(result.get(name + '_frame_fits', False) for name in ('albums','playlists','folders','backups','help','editor','automatic-backups','saved-views','tasks','commands'))
     window.close()
     (output / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(json.dumps(result))

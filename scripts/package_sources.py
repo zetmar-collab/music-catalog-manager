@@ -5,7 +5,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 version = json.loads((root / 'src/music_catalog_manager/resources/release.json').read_text(encoding='utf-8'))['version']
 target = root / f'dist/MusicCatalogManager-{version}-source.zip'
-names = ['pyproject.toml', 'requirements-lock.txt', 'MusicCatalogManager.spec', 'README.md', 'ARCHITECTURE.md', 'LICENSE', 'LICENSES.md', 'CHANGELOG.md', '.gitignore']
+names = ['pyproject.toml', 'requirements-lock.txt', 'requirements-linux-lock.txt', 'MusicCatalogManager.spec', 'README.md', 'ARCHITECTURE.md', 'LICENSE', 'LICENSES.md', 'CHANGELOG.md', '.gitignore']
 with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
     for name in names:
         archive.write(root / name, 'MusicCatalogManager/' + name)

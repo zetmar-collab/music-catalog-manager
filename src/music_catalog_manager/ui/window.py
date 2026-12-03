@@ -1,3 +1,4 @@
+from music_catalog_manager.ui.dialogs import QDialog
 import json
 import locale
 import os
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, Qt, QUrl, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPixmap, QShortcut, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
     QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
     QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QSplitter, QTableView, QVBoxLayout, QWidget, QScrollArea)
@@ -26,6 +27,7 @@ from music_catalog_manager.ui.help_view import HelpViews
 from music_catalog_manager.ui.cleanup_views import CleanupViews
 from music_catalog_manager.ui.advanced_views import AdvancedViews
 from music_catalog_manager.ui.collection_views import CollectionViews
+from music_catalog_manager.ui.productivity_views import ProductivityViews
 
 
 def tr(text):
@@ -43,7 +45,7 @@ from music_catalog_manager.ui.library_views import LibraryViews
 from music_catalog_manager.services.library import Library
 
 
-class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, HelpViews, LibraryViews, QMainWindow):
+class MainWindow(ProductivityViews, CollectionViews, AdvancedViews, CleanupViews, CoverViews, PlaylistImportViews, HelpViews, LibraryViews, QMainWindow):
     def __init__(self, store):
         super().__init__()
         self.store = store
@@ -80,6 +82,11 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         self.media_keys = MediaKeys(self)
         if store.setting('media_keys', True):
             self.media_keys.start()
+        self.backup_timer = QTimer(self)
+        self.backup_timer.setInterval(60000)
+        self.backup_timer.timeout.connect(self.check_automatic_backup)
+        self.backup_timer.start()
+        QTimer.singleShot(5000, self.check_automatic_backup)
 
     def button(self, text, handler, layout):
         button = QPushButton(tr(text))
@@ -424,8 +431,9 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
                 self.cover.setPixmap(pix)
 
     def error(self, detail):
-        self.store.log('error', after=detail)
-        box = QMessageBox(QMessageBox.Warning, tr('Operation failed'), tr('The operation could not be completed. See details.'), parent=self)
+        self.store.log('error', after=str(detail))
+        from music_catalog_manager.ui.dialogs import error_message
+        box = QMessageBox(QMessageBox.Warning, tr('Operation failed'), error_message(detail, tr), parent=self)
         box.setDetailedText(str(detail))
         box.exec()
 
@@ -433,7 +441,7 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         try:
             return function()
         except Exception as exc:
-            self.error(str(exc))
+            self.error(exc)
 
     def confirm(self, text):
         return QMessageBox.question(self, tr('Confirm'), text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
@@ -460,7 +468,7 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         layout.addWidget(buttons)
         return dialog.exec() == QDialog.Accepted
 
-    def start(self, function, done=None, lock_playback=False):
+    def start(self, function, done=None, lock_playback=False, task_name=None):
         if self.worker:
             return
         if hasattr(self, 'folder_monitor'):
@@ -469,6 +477,9 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         self.cover_online_button.setEnabled(False)
         self.cover_local_button.setEnabled(False)
         self.playback.set_busy(lock_playback)
+        from music_catalog_manager.services import task_history
+        self.task_id = task_history.begin(self.store, task_name or getattr(self, 'active_command', 'Operation'))
+        self.task_error, self.task_progress = None, {}
         self.worker = Worker(function, self)
         self.pending_result = None
         self.done_callback = done or (lambda _: self.refresh())
@@ -478,7 +489,10 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         self.progress.show()
         self.cancel_button.setEnabled(True)
         self.worker.progress.connect(self.scan_progress)
-        self.worker.failed.connect(self.error)
+        def failed(message):
+            self.task_error = message
+            self.error(self.worker.exception or message)
+        self.worker.failed.connect(failed)
         self.worker.result.connect(self.receive_result)
         self.worker.finished.connect(self.finished)
         if lock_playback:
@@ -491,6 +505,9 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
 
     def finished(self):
         worker = self.worker
+        from music_catalog_manager.services import task_history
+        task_history.finish(self.store, self.task_id, self.pending_result[0] if self.pending_result else None,
+            self.task_error, worker.cancel.is_set(), self.task_progress)
         self.worker = None
         worker.deleteLater()
         for button in self.action_buttons:
@@ -515,6 +532,7 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
             self.status.setText(tr('Cancelling…'))
 
     def scan_progress(self, stats):
+        self.task_progress = dict(stats)
         self.status.setText(' · '.join(tr(key.capitalize()) + ': ' + str(value) for key, value in stats.items()))
 
     def scan_roots(self, roots):
@@ -526,11 +544,12 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
                     break
                 root_id = root.get('id') or self.store.add_root(root['path'])
                 results.append(scan(self.store, root_id, cancel, progress, hashes))
-            return results
-        def done(results):
+            return results, cancel.is_set()
+        def done(result):
+            results, cancelled = result
             self.refresh()
             totals = {key: sum(r[key] for r in results) for key in ('scanned', 'new', 'changed', 'skipped', 'errors')}
-            QMessageBox.information(self, tr('Scan complete'), '\n'.join(tr(k.capitalize()) + ': ' + str(v) for k, v in totals.items()))
+            QMessageBox.information(self, tr('Scan cancelled' if cancelled else 'Scan complete'), '\n'.join(tr(k.capitalize()) + ': ' + str(v) for k, v in totals.items()))
         self.start(work, done)
 
     def add_folder(self):
@@ -545,10 +564,10 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         if ok:
             self.scan_roots(roots if value == choices[0] else [r for r in roots if r['path'] == value])
 
-    def edit_tags(self, *_):
+    def edit_tags(self, *_, tracks=None):
         if self.worker:
             return
-        tracks = self.selected()
+        tracks = self.selected() if tracks is None else tracks
         if not tracks:
             return
         dialog = QDialog(self)
@@ -560,6 +579,8 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         inputs = {}
         for key in FIELDS:
             check, edit = QCheckBox(tr(LABELS[key])), QLineEdit(tracks[0]['tags'].get(key, '') if len(tracks) == 1 else '')
+            edit.setAccessibleName(tr(LABELS[key]))
+            edit.setAccessibleDescription(tr('Check the field to apply its value to the selected tracks.'))
             edit.textEdited.connect(lambda _, c=check: c.setChecked(True))
             form.addRow(check, edit)
             inputs[key] = check, edit
@@ -574,7 +595,21 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
         preview_button = buttons.addButton(tr('Save in catalog'), QDialogButtonBox.AcceptRole)
         disk.toggled.connect(lambda enabled: preview_button.setText(tr('Save to files') if enabled else tr('Save in catalog')))
         buttons.addButton(tr('Cancel'), QDialogButtonBox.RejectRole)
-        buttons.accepted.connect(dialog.accept)
+        validation = QLabel()
+        validation.setWordWrap(True)
+        layout.addWidget(validation)
+        def validate():
+            invalid = []
+            for key in ('tracknumber', 'discnumber'):
+                check, edit = inputs[key]
+                if check.isChecked() and edit.text():
+                    parts = edit.text().split('/')
+                    if len(parts) > 2 or any(not p.isascii() or not p.isdigit() or int(p) > 65535 for p in parts):
+                        invalid.append(tr(LABELS[key]))
+            validation.setText(tr('Use a number or number/total, for example 3/12:') + ' ' + ', '.join(invalid) if invalid else '')
+            if not invalid:
+                dialog.accept()
+        buttons.accepted.connect(validate)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
         if dialog.exec() != QDialog.Accepted:
@@ -592,11 +627,8 @@ class MainWindow(CollectionViews, AdvancedViews, CleanupViews, CoverViews, Playl
 
     def write_items(self, items, disk=False, copies=True, image=None, update_catalog=True):
         from music_catalog_manager.services import tag_writer
-        def done(errors):
-            if errors:
-                self.error('\n'.join(errors))
-        self.start(lambda cancel, progress: tag_writer.write(self.store, items, disk, copies, image, update_catalog, cancel, progress),
-                   done, lock_playback=disk)
+        self.start(lambda cancel, progress: tag_writer.report(self.store, items, disk, copies, image, update_catalog, cancel, progress),
+                   self.tag_write_summary, lock_playback=disk, task_name='Write tags' if disk else 'Edit catalog tags')
 
     def rename_tracks(self):
         if self.worker:

@@ -89,6 +89,48 @@ def same_file(left, right):
     return digests[0] == digests[1]
 
 
+def conflicts(plan, cancel=None):
+    from music_catalog_manager.services.backup import check_cancel
+    result = []
+    for item in plan['files']:
+        check_cancel(cancel)
+        target = Path(plan['target']) / item['relative']
+        if not item['duplicate'] and target.exists() and (not target.is_file() or not same_file(Path(item['source']), target)):
+            result.append(dict(id=item['relative'], source=item['source'], destination=str(target)))
+    return result
+
+
+def resolve(plan, choices):
+    """Resolve reviewed collisions without overwriting, preserving repeated playlist entries."""
+    import copy
+    result = copy.deepcopy(plan)
+    target = Path(plan['target'])
+    taken = {f['relative'].casefold() for f in plan['files']}
+    mapping = {}
+    files = []
+    for item in result['files']:
+        original = item['relative']
+        policy = choices.get(original)
+        if policy == 'skip':
+            continue
+        if policy == 'rename':
+            if original not in mapping:
+                base, index = Path(original), 2
+                while True:
+                    candidate = base.with_name(file_name(f'{base.stem} ({index})', base.suffix, 'Track'))
+                    key = candidate.as_posix()
+                    if key.casefold() not in taken and not (target / candidate).exists():
+                        mapping[original] = key
+                        taken.add(key.casefold())
+                        break
+                    index += 1
+            item['relative'] = mapping[original]
+        files.append(item)
+    result['files'] = files
+    result['bytes'] = sum(Path(f['source']).stat().st_size for f in files if not f['duplicate'])
+    return result
+
+
 def execute(plan, cancel=None, progress=None):
     from music_catalog_manager.services.backup import check_cancel
     target = Path(plan['target'])

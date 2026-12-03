@@ -1,6 +1,18 @@
 # Historia zmian
 
-## Niewydane (po 0.6.0)
+## 0.8.0 — 2026-11-30
+
+- Audyt B1–B6: rollback cofania, bezpieczne rewizje playlist, limit czasu i anulowanie regexów, normalizacja M4A, rzeczywisty czas odsłuchu i usuwanie nieaktualnych osadzonych okładek.
+- UX U1–U4: nazwy dostępności pól, walidacja numeracji przed zamknięciem edytora, dopasowanie dialogów do ekranu, komunikaty błędów, pogrupowane Narzędzia i krótsze menu kontekstowe.
+- Dodawanie do istniejącej playlisty, opcjonalne pomijanie powtórzeń i cofnięcie.
+- Nazwane widoki filtrów, sortowania i kolumn; centrum napraw kolekcji.
+- Podgląd kolizji eksportu/porządkowania z pomijaniem lub nową nazwą dla każdego konfliktu.
+- Automatyczne kopie katalogu podczas działania programu, wybór folderu, limit miejsca i retencja własnych kopii automatycznych.
+- Paleta poleceń Ctrl+K oraz zadania/raporty z filtrem problemów i jawnym ponawianiem nieudanych zapisów tagów.
+- Albumy ładowane w tle i renderowane porcjami; pełny eksport nie ponawia COUNT na każdej stronie.
+- Schemat bazy nadal 3; brak nowych zależności. Szczegóły i granice: docs/FEATURES-AUDIT-2026-11-30.md.
+
+## Wcześniejsze zmiany po 0.6.0
 
 Poprawki z audytu 27.11.2026 (reports/CODE-AUDIT-2026-11-27.md):
 

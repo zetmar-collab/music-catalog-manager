@@ -1,4 +1,5 @@
 """Dialogs for profile repair, tag differences, search and replace, statistics, device export and file organization."""
+from music_catalog_manager.ui.dialogs import QDialog
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -83,7 +84,7 @@ class CollectionViews:
 
     # Feature 3: find and replace in tags.
     def find_replace_dialog(self, preset=None):
-        from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QDialogButtonBox, QFormLayout, QLineEdit
         from music_catalog_manager.services import tag_replace
         dialog = QDialog(self)
         dialog.setWindowTitle(tr('Find and replace in tags'))
@@ -128,7 +129,7 @@ class CollectionViews:
             if len(plan) > len(shown):
                 text += '\n…'
             if self.preview('Preview changes', text):
-                self.start(lambda cancel, progress: tag_replace.apply(self.store, plan, rule['field']))
+                self.start(lambda cancel, progress: tag_replace.apply(self.store, plan, rule['field'], cancel, progress))
         self.start(work, preview)
 
     def save_search_as_smart_playlist(self):
@@ -178,14 +179,24 @@ class CollectionViews:
         if not ok:
             return
         playlist_name = name or 'Music Catalog'
-        plan = device_export.plan(tracks, target, 'album' if layout == layouts[0] else 'flat', playlist_name)
-        text = (tr('Files') + f": {len(plan['files'])}\n" + tr('Required disk space:') + f" {plan['bytes']:,} B\n" +
-                tr('Missing source files') + f": {len(plan['missing'])}\n" + tr('Playlist') + f": {plan['playlist']}\n\n" +
-                tr('Existing files are never overwritten; identical files are skipped.'))
-        if self.preview('Copy to device', text):
-            self.start(lambda cancel, progress: device_export.execute(plan, cancel, progress),
-                       lambda result: QMessageBox.information(self, tr('Copy to device'),
-                           tr('Copied') + f": {result['copied']}\n" + tr('Skipped') + f": {result['skipped']}\n" + result['playlist']))
+        def prepared(result):
+            plan, collisions = result
+            choices = self.review_conflicts(collisions)
+            if choices is None:
+                return
+            plan = device_export.resolve(plan, choices)
+            text = (tr('Files') + f": {len(plan['files'])}\n" + tr('Required disk space:') + f" {plan['bytes']:,} B\n" +
+                    tr('Missing source files') + f": {len(plan['missing'])}\n" + tr('Playlist') + f": {plan['playlist']}\n\n" +
+                    tr('Existing files are never overwritten; identical files are skipped.') + '\n' +
+                    '\n'.join(f['relative'] for f in plan['files'][:300]))
+            if self.preview('Copy to device', text):
+                self.start(lambda cancel, progress: device_export.execute(plan, cancel, progress),
+                    lambda result: QMessageBox.information(self, tr('Copy to device'),
+                        tr('Copied') + f": {result['copied']}\n" + tr('Skipped') + f": {result['skipped']}\n" + result['playlist']), task_name='Copy to device')
+        def prepare(cancel, progress):
+            plan = device_export.plan(tracks, target, 'album' if layout == layouts[0] else 'flat', playlist_name)
+            return plan, device_export.conflicts(plan, cancel)
+        self.start(prepare, prepared, task_name='Preview device export')
 
     def export_playlist_to_device(self, pid, name):
         from music_catalog_manager.services import playlists
@@ -206,15 +217,23 @@ class CollectionViews:
         if not target:
             return
         roots = self.store.roots()
-        plan = organize_files.preview(tracks, template, target, roots)
-        lines = [f'{source}\n→ {destination}' for _, source, destination in plan['moves'][:300]]
-        text = (tr('Files to move') + f": {len(plan['moves'])}\n" + tr('Unchanged') + f": {plan['unchanged']}\n" +
-                tr('folder.jpg is moved along when every audio file of its folder moves.') + '\n' +
-                tr('Use Tools → Undo file organization to move the files back.') + '\n\n' + '\n'.join(lines))
-        if plan['moves'] and self.preview('Organize files into folders', text):
-            self.start(lambda cancel, progress: organize_files.execute(self.store, plan, cancel, progress), lock_playback=True)
-        elif not plan['moves']:
-            QMessageBox.information(self, tr('Organize files into folders'), tr('All files already match the template.'))
+        def show(plan):
+            lines = [f'{source}\n→ {destination}' for _, source, destination in plan['moves'][:300]]
+            text = (tr('Files to move') + f": {len(plan['moves'])}\n" + tr('Unchanged') + f": {plan['unchanged']}\n" +
+                    tr('folder.jpg is moved along when every audio file of its folder moves.') + '\n' +
+                    tr('Use Tools → Undo file organization to move the files back.') + '\n\n' + '\n'.join(lines))
+            if plan['moves'] and self.preview('Organize files into folders', text):
+                self.start(lambda cancel, progress: organize_files.execute(self.store, plan, cancel, progress),
+                           lock_playback=True, task_name='Organize files into folders')
+            elif not plan['moves']:
+                QMessageBox.information(self, tr('Organize files into folders'), tr('No files to move.'))
+        def reviewed(plan):
+            choices = self.review_conflicts(plan['conflicts'])
+            if choices is not None:
+                self.start(lambda cancel, progress: organize_files.preview(tracks, template, target, roots, choices),
+                           show, task_name='Preview file organization')
+        self.start(lambda cancel, progress: organize_files.preview(tracks, template, target, roots, 'report'),
+                   reviewed, task_name='Preview file organization')
 
     def undo_organize(self):
         from music_catalog_manager.services import organize_files
@@ -223,4 +242,10 @@ class CollectionViews:
             QMessageBox.information(self, tr('Undo file organization'), tr('No file organization to undo.'))
             return
         if self.confirm(tr('Move files back to their previous locations?') + f"\n{tr('Files')}: {len(operation['moves'])}"):
-            self.start(lambda cancel, progress: organize_files.undo(self.store, operation, cancel, progress), lock_playback=True)
+            def done(count):
+                message = tr('Restored files:') + ' ' + str(count)
+                if organize_files.last_operation(self.store):
+                    message += '\n' + tr('Some conflicts remain. Resolve them and run Undo file organization again.')
+                QMessageBox.information(self, tr('Undo file organization'), message)
+            self.start(lambda cancel, progress: organize_files.undo(self.store, operation, cancel, progress),
+                       done, lock_playback=True, task_name='Undo file organization')

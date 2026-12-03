@@ -1,7 +1,8 @@
+from music_catalog_manager.ui.dialogs import QDialog
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QDialogButtonBox, QFileDialog, QLabel,
     QListWidget, QListWidgetItem, QMessageBox, QVBoxLayout)
 
 from music_catalog_manager.services import playlists

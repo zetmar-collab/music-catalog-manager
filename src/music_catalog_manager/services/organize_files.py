@@ -52,11 +52,11 @@ def render(template, track):
     return Path(*folders, safe_name(rendered[-1], suffix)) if folders else Path(safe_name(rendered[-1], suffix))
 
 
-def preview(tracks, template, target, roots):
+def preview(tracks, template, target, roots, resolution=None):
     target = Path(target).absolute()
     if owner(normalized(target), roots) is None:
         raise ValueError('Choose a target folder inside a registered library folder')
-    moves, taken, unchanged = [], set(), 0
+    moves, taken, unchanged, conflicts = [], set(), 0, []
     for track in tracks:
         source = Path(track['path'])
         destination = target / render(template, track)
@@ -65,7 +65,16 @@ def preview(tracks, template, target, roots):
             continue
         key = normalized(destination)
         if key in taken or Path(windows_path(destination)).exists():
-            raise FileExistsError(str(destination))
+            conflicts.append(dict(id=track['id'], source=str(source), destination=str(destination)))
+            policy = resolution.get(str(track['id'])) if isinstance(resolution, dict) else resolution
+            if policy in ('report', 'skip'):
+                continue
+            if policy != 'rename':
+                raise FileExistsError(str(destination))
+            base, index = destination, 2
+            while key in taken or Path(windows_path(destination)).exists():
+                destination = base.with_name(safe_name(f'{base.stem} ({index})', base.suffix))
+                key, index = normalized(destination), index + 1
         taken.add(key)
         moves.append((track['id'], source, destination))
     # folder.jpg follows only when every audio file of its folder moves to the same new folder.
@@ -81,7 +90,7 @@ def preview(tracks, template, target, roots):
             destination = next(iter(targets)) / 'folder.jpg'
             if not destination.exists() and normalized(destination) not in taken:
                 extras.append((image, destination))
-    return dict(moves=moves, extras=extras, unchanged=unchanged, template=template)
+    return dict(moves=moves, extras=extras, unchanged=unchanged, template=template, conflicts=conflicts)
 
 
 def move(source, destination):
@@ -182,24 +191,48 @@ def undo(store, operation, cancel=None, progress=None):
     """Move files back while each one is still at its organized location; returns the number restored."""
     from music_catalog_manager.services.backup import check_cancel
     roots = store.roots()
-    restored = 0
-    with store.connection() as db:
-        moves, extras = verified(db, operation, roots)
-        for source, destination in reversed(extras):
-            if destination.is_file() and not source.exists():
-                move(destination, source)
-        for index, (tid, source, destination) in enumerate(reversed(moves)):
+    done, extra_done = [], []
+    pending = False
+    try:
+        with store.connection() as db:
+            moves, extras = verified(db, operation, roots)
+            for tid, source, destination in reversed(moves):
+                check_cancel(cancel)
+                row = db.execute('SELECT path FROM tracks WHERE id=?', (tid,)).fetchone()
+                if not row or row['path'] == normalized(source):
+                    continue  # Removed or already restored on a previous attempt.
+                if row['path'] != normalized(destination) or not Path(destination).is_file() or Path(source).exists():
+                    pending = True
+                    continue
+                move(Path(destination), Path(source))
+                done.append((Path(source), Path(destination)))
+                st = Path(source).stat()
+                path = normalized(source)
+                db.execute('UPDATE tracks SET path=?,root_id=?,file_key=?,available=1 WHERE id=?',
+                           (path, owner(path, roots), f'{st.st_dev}:{st.st_ino}', tid))
+                if progress:
+                    progress(dict(restored=len(done), total=len(moves)))
+            if not pending:
+                for source, destination in reversed(extras):
+                    check_cancel(cancel)
+                    if destination.is_file():
+                        if source.exists():
+                            pending = True
+                            continue
+                        move(destination, source)
+                        extra_done.append((source, destination))
             check_cancel(cancel)
-            row = db.execute('SELECT path FROM tracks WHERE id=?', (tid,)).fetchone()
-            if not row or row['path'] != normalized(destination) or not Path(destination).is_file() or Path(source).exists():
-                continue
-            move(Path(destination), Path(source))
-            st = Path(source).stat()
-            path = normalized(source)
-            db.execute('UPDATE tracks SET path=?,root_id=?,file_key=?,available=1 WHERE id=?',
-                       (path, owner(path, roots), f'{st.st_dev}:{st.st_ino}', tid))
-            restored += 1
-            if progress:
-                progress(dict(restored=restored, total=len(operation['moves'])))
-        db.execute('DELETE FROM settings WHERE key=?', (SETTING,))
-    return restored
+            if not pending:
+                db.execute('DELETE FROM settings WHERE key=?', (SETTING,))
+    except BaseException:
+        # SQLite has rolled back: restore the same organized layout on disk as well.
+        errors = []
+        for source, destination in reversed(done + extra_done):
+            try:
+                move(source, destination)
+            except OSError as exc:
+                errors.append(str(exc))
+        if errors:
+            raise OSError('Rollback incomplete. Rescan the affected folders: ' + '; '.join(errors))
+        raise
+    return len(done)

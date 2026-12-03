@@ -19,3 +19,5 @@ output/playwright/
 .mypy_cache/
 .ruff_cache/
 src/music_catalog_manager/resources/build-info.json
+
+.venv-linux/

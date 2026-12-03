@@ -277,6 +277,7 @@ def test_feature_dialogs_construct_and_close(store, monkeypatch):
     titles = []
     monkeypatch.setattr(QDialog, 'exec', lambda dialog: (titles.append(dialog.windowTitle()), QDialog.Rejected)[1])
     window.albums_dialog()
+    wait(lambda: window.worker is None)
     window.folders_dialog()
     window.backups_dialog()
     wait(lambda: window.worker is None)

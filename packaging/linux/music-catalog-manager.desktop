@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Music Catalog Manager
+Comment=Catalog and play your local music collection
+Comment[pl]=Kataloguj i odtwarzaj lokalną kolekcję muzyki
+Exec=music-catalog-manager
+Icon=music-catalog-manager
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupNotify=true
+StartupWMClass=Music Catalog Manager

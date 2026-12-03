@@ -1,11 +1,13 @@
+from music_catalog_manager.ui.dialogs import QDialog
 from pathlib import Path
 import random
 from copy import deepcopy
 from itertools import chain
+from music_catalog_manager.services import stats
 
 from PySide6.QtCore import QCoreApplication, Qt, QUrl, QTimer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget,
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QAbstractItemView)
+    QCheckBox, QComboBox, QDialogButtonBox, QListWidget, QListWidgetItem, QAbstractItemView)
 
 
 def tr(text):
@@ -29,6 +31,13 @@ class PlaybackBar(QWidget):
         self.restore_pending = False
         self.held = None
         self.counted = True
+        self.listening = stats.ListeningClock()
+        self.stats_track = self.play_id = None
+        self.stats_saved = 0.0
+        self.stats_timer = QTimer(self)
+        self.stats_timer.setInterval(1000)
+        self.stats_timer.timeout.connect(lambda: self.count_play(0))
+        self.stats_timer.start()
         self.failed_entries = set()
         self.skipped = []
         self.pending_position = 0
@@ -111,6 +120,7 @@ class PlaybackBar(QWidget):
                 output.setVolume(self.volume.value() / 100)
                 player.setAudioOutput(output)
                 player.playbackStateChanged.connect(self.update_controls)
+                player.playbackStateChanged.connect(self.listening_state_changed)
                 player.positionChanged.connect(self.position_changed)
                 player.durationChanged.connect(self.duration_changed)
                 player.seekableChanged.connect(self.update_controls)
@@ -260,6 +270,7 @@ class PlaybackBar(QWidget):
             self.update_controls()
 
     def play_current(self):
+        self.flush_statistics()
         self.cancel_advance()
         if self.busy or not 0 <= self.current < len(self.queue):
             return
@@ -290,6 +301,8 @@ class PlaybackBar(QWidget):
         self.now_playing.setText((artist + ' — ' if artist else '') + title)
         self.now_playing.setToolTip(str(path))
         self.counted = False
+        self.listening = stats.ListeningClock()
+        self.stats_track, self.play_id, self.stats_saved = record['id'], None, 0.0
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.player.play()
         self.update_controls()
@@ -341,6 +354,8 @@ class PlaybackBar(QWidget):
         self.update_controls()
 
     def release(self):
+        self.flush_statistics()
+        self.listening.tick(False)
         self.cancel_advance()
         if self.volume_timer.isActive():
             self.volume_timer.stop()
@@ -435,7 +450,11 @@ class PlaybackBar(QWidget):
             return
         self.cancel_advance()
         if self.repeat.currentData() == 'one':
+            self.flush_statistics()
             self.counted = False
+            self.listening = stats.ListeningClock()
+            self.listening.tick(True)
+            self.play_id, self.stats_saved = None, 0.0
             self.player.setPosition(0)
             self.player.play()
         else:
@@ -471,15 +490,34 @@ class PlaybackBar(QWidget):
         self.clock.setText(timestamp(position) + ' / ' + timestamp(duration))
 
     def count_play(self, position):
-        """Record one play per start of a track once enough of it was heard (local statistics only)."""
-        if self.counted or self.player is None or not 0 <= self.current < len(self.queue):
+        """A seek never changes the amount of time actually heard."""
+        if self.player is None or self.stats_track is None:
             return
-        from music_catalog_manager.services import stats
+        seconds = self.listening.tick()
         limit = stats.threshold(self.player.duration())
-        if limit is not None and position >= limit:
-            self.counted = True
+        try:
+            if not self.counted and limit is not None and seconds * 1000 >= limit:
+                self.play_id = stats.record_play(self.store, self.stats_track, seconds)
+                self.counted, self.stats_saved = True, seconds
+            elif self.play_id is not None and seconds - self.stats_saved >= 10:
+                stats.update_play(self.store, self.play_id, seconds)
+                self.stats_saved = seconds
+        except Exception as exc:
+            self.store.log('stats_error', after=str(exc))
+
+    def listening_state_changed(self, state):
+        if self.player:
+            self.listening.tick(state == self.player.PlaybackState.PlayingState)
+            self.count_play(0)
+            if not self.listening.active:
+                self.flush_statistics()
+
+    def flush_statistics(self):
+        seconds = self.listening.tick()
+        if self.play_id is not None and seconds > self.stats_saved:
             try:
-                stats.record_play(self.store, self.queue[self.current]['id'], self.player.duration() / 1000)
+                stats.update_play(self.store, self.play_id, seconds)
+                self.stats_saved = seconds
             except Exception as exc:
                 self.store.log('stats_error', after=str(exc))
 

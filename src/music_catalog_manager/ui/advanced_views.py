@@ -1,5 +1,6 @@
 """Editors for optional collection features."""
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QComboBox,
+from music_catalog_manager.ui.dialogs import QDialog
+from PySide6.QtWidgets import (QDialogButtonBox, QFormLayout, QLineEdit, QComboBox,
     QVBoxLayout, QHBoxLayout, QTableWidget, QFileDialog, QMessageBox)
 from music_catalog_manager.ui.models import tr
 from music_catalog_manager.services import smart_playlists

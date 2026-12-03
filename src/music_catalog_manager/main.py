@@ -1,17 +1,35 @@
 import argparse
-import os
 import sys
 from pathlib import Path
 
 
 def main():
+    from multiprocessing import freeze_support
+    freeze_support()
+    from music_catalog_manager.paths import default_profile
     parser = argparse.ArgumentParser()
-    parser.add_argument('--profile', type=Path, default=Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'MusicCatalogManager')
+    parser.add_argument('--profile', type=Path, default=default_profile())
     parser.add_argument('--smoke-test', action='store_true')
     parser.add_argument('--screenshot', type=Path)
     parser.add_argument('--verify-audio', type=Path)
     parser.add_argument('--verify-playback', type=Path)
+    parser.add_argument('--verify-regex', action='store_true')
     args = parser.parse_args()
+    if args.verify_regex:
+        import json
+        from music_catalog_manager.services import tag_replace
+        rows = [dict(id=1, path='diagnostic', tags=dict(title='hello'))]
+        matched = tag_replace.plan(rows, dict(field='title', find='h(.*)', replace=r'\1', regex=True))
+        rows[0]['tags']['title'] = 'a' * 29 + '!'
+        timed_out = False
+        try:
+            tag_replace.plan(rows, dict(field='title', find='(a+)+$', replace='x', regex=True))
+        except ValueError as exc:
+            timed_out = 'timed out' in str(exc)
+        result = dict(passed=matched[0]['after'] == 'ello' and timed_out, timeout_verified=timed_out)
+        args.profile.mkdir(parents=True, exist_ok=True)
+        (args.profile / 'regex-result.json').write_text(json.dumps(result), encoding='utf-8')
+        return 0 if result['passed'] else 1
     from PySide6.QtCore import QTimer, QLockFile
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -21,7 +39,9 @@ def main():
     app = QApplication(sys.argv[:1])
     app.setApplicationName('Music Catalog Manager')
     app.setApplicationVersion(__version__)
-    app.setFont(QFont('Segoe UI', 10))
+    if sys.platform == 'win32':
+        app.setFont(QFont('Segoe UI', 10))
+    app.setDesktopFileName('music-catalog-manager')
     args.profile.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(args.profile / 'application.lock'))
     lock.setStaleLockTime(0)

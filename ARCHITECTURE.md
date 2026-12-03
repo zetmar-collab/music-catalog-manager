@@ -1,5 +1,13 @@
 # Architektura
 
+## Bieżący kod 0.8.0 — 30.11.2026
+
+Aktualny schemat SQLite to 3 (ulubione i tabela plays); dalsze opisy 0.1–0.6 są historyczne. Poprawki audytu i nowe funkcje nie zmieniają schematu. Rewizje playlist v2 zawierają wskazówki tożsamości plików; rewizje starszego formatu są archiwizowane w settings, bez automatycznego odtwarzania samych ID. Cofanie organizacji plików ma rollback i zachowuje nierozwiązane konflikty. Regexy wykonuje osobny proces spawn z limitem czasu, obsługiwany także w EXE przez freeze_support.
+
+Nowe usługi: saved_views, automatic_backup i task_history. Ustawienia przechowują nazwane widoki, konfigurację harmonogramu i maksymalnie 100 wyników zadań; zapis tagów zwraca strukturalny raport umożliwiający jawne ponowienie nieudanych plików po kontroli tożsamości. Przywrócenie kopii przenośnej wyłącza stare harmonogramy i usuwa nieaktualne zadania/cofanie playlist.
+
+ProductivityViews dodaje siedem przepływów i korzysta ze wspólnego rejestru QAction dla podmenu, menu kontekstowego i palety Ctrl+K. Wspólne dialogi ograniczają geometrię do ekranu i przewijają duże formularze. Odczyt albumów działa w Workerze, a elementy z ikonami powstają porcjami po 40. Library.all nie wykonuje COUNT dla każdej strony. ListeningClock mierzy czas monotoniczny w stanie Playing; pozycja przewijania nie zalicza odsłuchu.
+
 ## Rozszerzenia 0.6.0
 
 Schemat SQLite pozostaje w wersji 2. `settings` przechowuje sesję, zapis widoku, reguły inteligentnych playlist, historię importów oraz opcje monitorowania i ReplayGain. Plik należy do najgłębszego zarejestrowanego przodka; skanowanie i czyszczenie stosują tę samą regułę.

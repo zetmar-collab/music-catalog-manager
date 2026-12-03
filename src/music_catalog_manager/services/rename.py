@@ -17,7 +17,8 @@ def safe_name(value, extension):
     if value.split('.')[0].upper() in RESERVED:
         value = '_' + value
     # UTF-16 code units, leave room for extension and filesystem bookkeeping.
-    while len((value + extension).encode('utf-16-le')) // 2 > 240:
+    while (len((value + extension).encode('utf-16-le')) // 2 > 240
+           or (os.name != 'nt' and len((value + extension).encode('utf-8')) > 240)):
         value = value[:-1]
     return value + extension
 

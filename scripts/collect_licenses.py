@@ -1,8 +1,11 @@
+import argparse
 import importlib.metadata as metadata
 import json
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1] / 'third_party_licenses'
+parser = argparse.ArgumentParser()
+parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'third_party_licenses')
+root = parser.parse_args().output
 root.mkdir(exist_ok=True)
 inventory = []
 for name in ('PySide6-Essentials', 'PySide6-Addons', 'shiboken6', 'mutagen', 'httpx', 'httpcore', 'anyio', 'certifi', 'idna', 'h11', 'Pillow', 'typing_extensions'):

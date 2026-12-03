@@ -27,7 +27,14 @@ def remember(db, pid, name, ids):
     row = db.execute("SELECT value FROM settings WHERE key='playlist_revisions'").fetchone()
     records = json.loads(row[0]) if row else {}
     key = str(pid)
-    records[key] = (records.get(key, []) + [dict(created=datetime.now(timezone.utc).isoformat(), name=name, ids=ids)])[-10:]
+    hints = {}
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        if chunk:
+            hints.update({str(r['id']): dict(r) for r in db.execute(
+                'SELECT id,path,file_key,sha256 FROM tracks WHERE id IN (' + ','.join('?' * len(chunk)) + ')', chunk)})
+    records[key] = (records.get(key, []) + [dict(version=2, created=datetime.now(timezone.utc).isoformat(),
+                                               name=name, ids=ids, hints=hints)])[-10:]
     # Only keep revisions for existing lists.
     existing = {str(r[0]) for r in db.execute('SELECT id FROM playlists')}
     records = {k: v for k, v in records.items() if k in existing}
@@ -72,7 +79,7 @@ def apply(store, item, preserve=False, cancel=None):
 
 
 def revisions(store, pid):
-    return store.setting('playlist_revisions', {}).get(str(pid), [])
+    return [r for r in store.setting('playlist_revisions', {}).get(str(pid), []) if r.get('version') == 2]
 
 
 def restore(store, pid, revision):
@@ -83,8 +90,48 @@ def restore(store, pid, revision):
             raise KeyError(pid)
         old = [r[0] for r in db.execute('SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position', (pid,))]
         remember(db, pid, row[0], old)
-        existing = {r[0] for r in db.execute('SELECT id FROM tracks')}
-        ids = [tid for tid in revision['ids'] if tid in existing]
+        if revision.get('version') != 2:
+            raise ValueError('Legacy revision has no file identities and cannot be restored safely')
+        existing = {str(r['id']): dict(r) for r in db.execute('SELECT id,path,file_key,sha256 FROM tracks')}
+        def matches(tid):
+            hint, current = revision.get('hints', {}).get(str(tid)), existing.get(str(tid))
+            return bool(hint and current and hint['path'] == current['path'] and
+                        hint.get('file_key') == current['file_key'] and hint.get('sha256') == current['sha256'])
+        ids = [tid for tid in revision['ids'] if matches(tid)]
         db.execute('DELETE FROM playlist_tracks WHERE playlist_id=?', (pid,))
         db.executemany('INSERT INTO playlist_tracks VALUES(?,?,?)', ((pid, tid, pos) for pos, tid in enumerate(ids)))
     return len(ids)
+
+
+def forget(db, playlist_id=None, track_ids=()):
+    row = db.execute("SELECT value FROM settings WHERE key='playlist_revisions'").fetchone()
+    if not row:
+        return
+    records = json.loads(row[0])
+    if playlist_id is not None:
+        records.pop(str(playlist_id), None)
+    removed = set(track_ids)
+    undo_row = db.execute("SELECT value FROM settings WHERE key='playlist_append_undo'").fetchone()
+    if undo_row:
+        undo = json.loads(undo_row[0])
+        if undo['id'] == playlist_id or removed.intersection(undo['after']):
+            db.execute("DELETE FROM settings WHERE key='playlist_append_undo'")
+    for revisions in records.values():
+        for revision in revisions:
+            revision['ids'] = [tid for tid in revision['ids'] if tid not in removed]
+            revision['hints'] = {k: v for k, v in revision.get('hints', {}).items() if int(k) not in removed}
+    db.execute("UPDATE settings SET value=? WHERE key='playlist_revisions'", (json.dumps(records),))
+
+
+def retire_legacy(store):
+    """Keep an archival copy, but never execute ID-only revisions from older builds."""
+    with store.connection() as db:
+        row = db.execute("SELECT value FROM settings WHERE key='playlist_revisions'").fetchone()
+        if not row:
+            return
+        records = json.loads(row[0])
+        legacy = {k: [r for r in rows if r.get('version') != 2] for k, rows in records.items()}
+        if any(legacy.values()):
+            db.execute("INSERT OR IGNORE INTO settings VALUES('playlist_revisions_legacy',?)", (json.dumps(legacy),))
+            clean = {k: [r for r in rows if r.get('version') == 2] for k, rows in records.items()}
+            db.execute("UPDATE settings SET value=? WHERE key='playlist_revisions'", (json.dumps(clean),))

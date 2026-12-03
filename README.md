@@ -1,10 +1,14 @@
-# Music Catalog Manager 0.6.0
+# Music Catalog Manager — kod źródłowy 0.8.0
 
-Lokalny katalog muzyki z odtwarzaczem dla Windows 10/11 x64, Python 3.12 i Qt/PySide6. Nie wymaga konta ani dostępu do internetu do katalogowania i odtwarzania własnych plików. Nie pobiera muzyki.
+Lokalny katalog muzyki z odtwarzaczem dla Windows 10/11 x64 i Linuxa, Python 3.12 i Qt/PySide6. Nie wymaga konta ani dostępu do internetu do katalogowania i odtwarzania własnych plików. Nie pobiera muzyki.
 
-## Pliki wydania
+## Linux
 
-Aktualne wydanie: **0.6.0**, Windows 10/11 x64. Instrukcja nowych funkcji PL/EN: [docs/FEATURES-0.6.0.md](docs/FEATURES-0.6.0.md).
+Gotowa aplikacja: [pobierz wydanie 0.8.0 dla Linuxa](https://github.com/zetmar-collab/music-catalog-manager/releases/tag/v0.8.0) — instalator `.deb`, wersja przenośna i źródła. Lokalne paczki znajdują się w `dist/linux/`. [Instrukcja instalacji, uruchomienia i budowania na Linuxie](docs/LINUX.md).
+
+## Archiwalne pliki wydania 0.6.0
+
+Poniższe pliki dotyczą wydania **0.6.0**, Windows 10/11 x64. Instrukcja nowych funkcji PL/EN: [docs/FEATURES-0.6.0.md](docs/FEATURES-0.6.0.md).
 
 - [Instalator Windows 0.6.0](https://github.com/zetmar-collab/music-catalog-manager/releases/download/v0.6.0/MusicCatalogManager-0.6.0-Setup.exe)
 - [Wersja przenośna ZIP](https://github.com/zetmar-collab/music-catalog-manager/releases/download/v0.6.0/MusicCatalogManager-0.6.0-portable.zip)
@@ -40,9 +44,11 @@ Do pracy na oddzielnym profilu:
 
 Dane domyślnie trafiają do `%LOCALAPPDATA%\MusicCatalogManager`. Kod i pliki instalacyjne są oddzielone od biblioteki użytkownika. Nie uruchamiaj dwóch instancji na tym samym profilu podczas przywracania kopii. Program zawiera blokadę pojedynczego profilu.
 
-## Wersja rozwojowa (po 0.6.0)
+## Bieżący kod 0.8.0 — zmiany z 30.11.2026
 
 Kod w repozytorium zawiera zmiany jeszcze nieopublikowane w wydaniu: **schemat bazy 3** (ulubione i statystyki odsłuchań), wyszukiwanie z operatorami, porównanie katalogu z plikami, znajdź i zamień w tagach, sprawdzanie i naprawę profilu, kopiowanie na urządzenie, porządkowanie plików według szablonu folderów oraz globalne klawisze multimedialne. Przy pierwszym uruchomieniu profil jest uaktualniany po utworzeniu kopii `before-schema-3-*.zip`; **wersja 0.6.0 nie otworzy uaktualnionego profilu**. Szczegóły: [CHANGELOG.md](CHANGELOG.md) i pomoc F1.
+
+Wdrożono poprawki i siedem funkcji z audytu 30.11.2026. Instrukcja: [docs/FEATURES-AUDIT-2026-11-30.md](docs/FEATURES-AUDIT-2026-11-30.md). Menu Narzędzia jest podzielone na grupy, a Ctrl+K otwiera wyszukiwanie poleceń. Nowe możliwości: dodawanie do istniejącej playlisty z cofnięciem, zapisane widoki, centrum napraw kolekcji, rozwiązywanie kolizji plików, automatyczne kopie katalogu oraz zadania i raporty. Dodatki korzystają z istniejącej tabeli ustawień; nie wprowadzają nowego schematu bazy. Dalsze sekcje opisujące wydania 0.1–0.6 są historyczne.
 
 ## Poprawka 0.5.1
 
@@ -130,11 +136,11 @@ Testy używają małych, sztucznych plików FFmpeg. Nie dowodzą zgodności z ka
 
 ## Kopia i przywracanie
 
-**Domyślna kopia NIE zawiera plików audio. Nie odzyska utraconej muzyki ani dawnych tagów nadpisanych w oryginałach.** Zawiera SQLite (w tym ustawienia, foldery i historię) oraz obrazy cache. Osobną pełną kopię muzyki wykonuj narzędziem do kopii plików na inny dysk; tryb pełnej kopii audio nie jest tu zaimplementowany.
+**Domyślna kopia NIE zawiera plików audio. Nie odzyska utraconej muzyki ani dawnych tagów nadpisanych w oryginałach.** Zawiera SQLite (w tym ustawienia, foldery i historię) oraz obrazy cache. Osobną pełną kopię muzyki wykonuj narzędziem do kopii plików na inny dysk; Dostępna jest też osobna funkcja **Narzędzia → Kopie i diagnostyka → Przenośna kopia kolekcji**, która obejmuje dostępne audio i profil. Nie zastępuje kopii wszystkich plików na dysku, w tym niezarejestrowanych kopii oryginałów.
 
-**Utwórz kopię zapasową** tworzy ZIP z manifestem formatu archiwum 1 (baza SQLite ma schemat 2), datą i SHA-256 każdego składnika. Używa SQLite Backup API, weryfikuje archiwum i finalizuje przez atomową zmianę nazwy pliku tymczasowego na tym samym woluminie, bez nadpisywania istniejącego celu. Wybierz nową nazwę kopii.
+**Utwórz kopię zapasową** tworzy ZIP z manifestem formatu archiwum 1 (baza SQLite ma schemat 3), datą i SHA-256 każdego składnika. Używa SQLite Backup API, weryfikuje archiwum i finalizuje przez atomową zmianę nazwy pliku tymczasowego na tym samym woluminie, bez nadpisywania istniejącego celu. Wybierz nową nazwę kopii.
 
-**Kopie zapasowe → Przywróć kopię** sprawdza manifest, sumy, dozwolone ścieżki, schemat bazy 1 lub 2, SQLite i klucze obce. Podgląd opisuje zastąpienie biblioteki. Po zatwierdzeniu powstaje `before-restore-*.zip` w profilu. Przywrócenie bazy następuje przez atomowe zastąpienie sprawdzonego pliku; obrazy mają nazwy zależne od zawartości. Sprawdzana jest dostępność dawnych lokalizacji. Nie są pobierane ani przenoszone żadne pliki audio. W razie zmiany dysku użyj **Foldery**, a następnie ponów skan.
+**Kopie zapasowe → Przywróć kopię** sprawdza manifest, sumy, dozwolone ścieżki, schemat bazy 1–3, SQLite i klucze obce. Podgląd opisuje zastąpienie biblioteki. Po zatwierdzeniu powstaje `before-restore-*.zip` w profilu. Przywrócenie bazy następuje przez atomowe zastąpienie sprawdzonego pliku; obrazy mają nazwy zależne od zawartości. Sprawdzana jest dostępność dawnych lokalizacji. Nie są pobierane ani przenoszone żadne pliki audio. W razie zmiany dysku użyj **Foldery**, a następnie ponów skan.
 
 ## Budowanie na Windows
 
@@ -154,7 +160,7 @@ Raport poprawki 0.5.1: [reports/UPGRADE-0.5.1.md](reports/UPGRADE-0.5.1.md). Rap
 .venv\Scripts\python.exe -m pytest -q --junitxml=reports\pytest.xml
 ```
 
-Program testowano na bieżącym Windows, ze sztucznymi plikami i osobnymi profilami. Test na czystej maszynie Windows bez Pythona nadal wymaga osobnej maszyny lub VM; nie jest zastępowany testem startu na komputerze deweloperskim. Nie wykonano testu fizycznego odłączenia dysku, przerwania zasilania ani wszystkich odmian plików audio. Zapytania biblioteki zmierzono dla 10/50/100 tys. syntetycznych rekordów; wyniki są w `reports/library-benchmark.json`. Nie zastępuje to testu skanowania 100 tys. rzeczywistych plików. Tabela jest stronicowana. Migracja obejmuje schemat 1 → 2; nowsze schematy są odrzucane. Grupowanie ma postać wyboru grupy, nie drzewa z nagłówkami. Tworzenie pełnej kolejki i niektóre dialogi nadal materializują wyniki; bardzo duże playlisty wymagają dalszych pomiarów.
+Program testowano na bieżącym Windows, ze sztucznymi plikami i osobnymi profilami. Test na czystej maszynie Windows bez Pythona nadal wymaga osobnej maszyny lub VM; nie jest zastępowany testem startu na komputerze deweloperskim. Nie wykonano testu fizycznego odłączenia dysku, przerwania zasilania ani wszystkich odmian plików audio. Zapytania biblioteki zmierzono dla 10/50/100 tys. syntetycznych rekordów; wyniki są w `reports/library-benchmark.json`. Nie zastępuje to testu skanowania 100 tys. rzeczywistych plików. Tabela jest stronicowana. Migracja obejmuje schematy 1 → 2 → 3; nowsze schematy są odrzucane. Grupowanie ma postać wyboru grupy, nie drzewa z nagłówkami. Tworzenie pełnej kolejki i niektóre dialogi nadal materializują wyniki; bardzo duże playlisty wymagają dalszych pomiarów.
 
 Przerwanie procesu w trakcie zbiorczej operacji może pozostawić część plików już zmienionych. Każdy zapis tagów jest atomowy dla jednego pliku; zestaw wielu plików nie jest jedną transakcją systemu plików. Wykryte błędy zmiany nazw uruchamiają rollback, ale po awarii całego procesu ponów skan, aby wykryć nowe ścieżki po identyfikatorze pliku. Nie należy równocześnie modyfikować kolekcji innym edytorem.
 

@@ -1,5 +1,6 @@
 """Listening statistics and favorites (schema 3). Plays are counted locally and never sent anywhere."""
 import json
+import time
 
 # A play counts after half of the track or four minutes, whichever comes first.
 MAX_THRESHOLD_MS = 240_000
@@ -12,7 +13,30 @@ def threshold(duration_ms):
 def record_play(store, track_id, seconds):
     with store.connection() as db:
         if db.execute('SELECT 1 FROM tracks WHERE id=?', (track_id,)).fetchone():
-            db.execute('INSERT INTO plays(track_id,seconds) VALUES(?,?)', (track_id, max(0.0, float(seconds))))
+            return db.execute('INSERT INTO plays(track_id,seconds) VALUES(?,?)', (track_id, max(0.0, float(seconds)))).lastrowid
+    return None
+
+
+def update_play(store, play_id, seconds):
+    with store.connection() as db:
+        db.execute('UPDATE plays SET seconds=? WHERE id=?', (max(0.0, seconds), play_id))
+
+
+class ListeningClock:
+    """Elapsed Playing time, independent of media position, seeks and restored offsets."""
+    def __init__(self):
+        self.seconds = 0.0
+        self.active = False
+        self.last = time.monotonic()
+
+    def tick(self, active=None):
+        now = time.monotonic()
+        if self.active:
+            self.seconds += max(0.0, now - self.last)
+        self.last = now
+        if active is not None:
+            self.active = active
+        return self.seconds
 
 
 def set_favorite(store, ids, value=True):

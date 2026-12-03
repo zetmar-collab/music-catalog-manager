@@ -139,7 +139,7 @@ def drop_missing_artwork(snapshot, cache):
     return missing
 
 
-def create(store, destination, cancel=None, progress=None):
+def create(store, destination, cancel=None, progress=None, purpose=None):
     check_cancel(cancel)
     destination = Path(destination)
     if destination.exists():
@@ -162,6 +162,8 @@ def create(store, destination, cancel=None, progress=None):
                 checksums[name] = stream_digest(stream, cancel)
         manifest = {'schema': SCHEMA, 'created': datetime.now(timezone.utc).isoformat(),
                     'audio_included': False, 'files': checksums, 'missing_artwork': len(missing)}
+        if purpose is not None:
+            manifest['purpose'] = purpose
         fd, temp_name = tempfile.mkstemp(suffix='.zip', dir=destination.parent)
         os.close(fd)
         try:
@@ -209,7 +211,7 @@ def restore(store, path, cancel=None, progress=None):
         prepared.mark_availability(cancel=cancel)
         # Pending file-operation undo records only apply to the files of the profile that created them.
         with prepared.connection() as db:
-            db.execute("DELETE FROM settings WHERE key='last_organize'")
+            db.execute("DELETE FROM settings WHERE key IN ('last_organize','playlist_append_undo')")
         # Cache is content-addressed: adding new images cannot invalidate existing references.
         for image in (staging / 'artwork').glob('*.jpg') if (staging / 'artwork').exists() else []:
             check_cancel(cancel)

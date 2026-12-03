@@ -243,7 +243,7 @@ def test_window_actions_for_new_features(store, tmp_path, audio_factory, monkeyp
     window = MainWindow(store)
     try:
         wait(lambda: not window.loading_library and window.model.rowCount() == 2)
-        labels = {a.text() for a in window.tools_menu.actions()}
+        labels = {a.text() for a in window.command_actions}
         for name in ('Check and repair profile', 'Compare catalog and files', 'Find and replace in tags',
                      'Listening statistics', 'Copy to device', 'Organize files into folders'):
             assert name in labels
@@ -264,9 +264,16 @@ def test_window_actions_for_new_features(store, tmp_path, audio_factory, monkeyp
         class Player:
             def duration(self): return 10_000
         bar.queue, bar.current, bar.player, bar.counted = [rows[0]], 0, Player(), False
-        bar.count_play(4_000)
+        now = [0.0]
+        monkeypatch.setattr(stats.time, 'monotonic', lambda: now[0])
+        bar.listening = stats.ListeningClock()
+        bar.listening.tick(True)
+        bar.stats_track = rows[0]['id']
+        bar.count_play(9_000)  # Seeking alone is not a play.
         assert stats.summary(store)['plays'] == 0
+        now[0] = 5
         bar.count_play(5_000)
+        now[0] = 9
         bar.count_play(9_000)
         assert stats.summary(store)['plays'] == 1
         bar.player, bar.queue, bar.current = None, [], -1

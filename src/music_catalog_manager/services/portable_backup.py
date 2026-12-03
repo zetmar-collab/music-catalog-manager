@@ -172,7 +172,7 @@ def restore(path, destination, cancel=None, progress=None):
                 db.execute('UPDATE tracks SET path=?,available=? WHERE id=?',
                            (normalized(destination / name), int((staging / name).is_file()), int(tid)))
             db.execute('DELETE FROM audio_backups')
-            db.execute("DELETE FROM settings WHERE key IN ('playback_session','playlist_imports','playlist_revisions','last_organize')")
+            db.execute("DELETE FROM settings WHERE key IN ('playback_session','playlist_imports','playlist_revisions','last_organize','playlist_append_undo','automatic_backup','automatic_backup_status','task_history')")
             db.execute("INSERT OR REPLACE INTO settings VALUES('watch_folders','false')")
         backup.check_cancel(cancel)
         if destination.exists():

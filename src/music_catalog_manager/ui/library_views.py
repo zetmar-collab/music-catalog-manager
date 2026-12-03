@@ -1,14 +1,15 @@
 """Library navigation and feature dialogs, separate from file editing workflows."""
+from music_catalog_manager.ui.dialogs import QDialog
 import json
 import uuid
 from zipfile import BadZipFile
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt, QSize
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog,
+from PySide6.QtCore import QByteArray, Qt, QSize, QTimer
+from PySide6.QtGui import QIcon, QShortcut, QKeySequence
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox,
     QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QLineEdit,
-    QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+    QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QMenu,
     QVBoxLayout)
 
 from music_catalog_manager.services import audio_backups, backup, organize, playlists
@@ -90,13 +91,56 @@ class LibraryViews:
                     ('Organize files into folders', self.organize_files_dialog, True),
                     ('Undo file organization', self.undo_organize, False),
                     ('Check and repair profile', self.profile_check_dialog, False)]
+        commands.extend([
+            ('Add to playlist', self.append_to_playlist, True),
+            ('Undo playlist addition', self.undo_playlist_append, False),
+            ('Save library view', self.save_named_view, False),
+            ('Saved library views', self.saved_views_dialog, False),
+            ('Repair collection', self.repair_collection_dialog, False),
+            ('Automatic catalog backups', self.automatic_backup_settings, False),
+            ('Tasks and reports', self.task_history_dialog, False)])
+        groups = {name: self.tools_menu.addMenu(tr(name)) for name in
+                  ('Playback', 'Tags and artwork', 'Playlists', 'Files', 'Library views', 'Backups and diagnostics')}
+        self.command_actions = []
+        self.context_menu = QMenu(self)
+        def invoke(label, callback):
+            self.active_command = label
+            if not self.worker:
+                self.guarded(callback)
         for label, callback, needs_selection in commands:
-            action = self.tools_menu.addAction(tr(label))
-            action.triggered.connect(lambda checked=False, fn=callback: self.guarded(fn) if not self.worker else None)
+            if label in ('Save library view', 'Saved library views'):
+                category = 'Library views'
+            elif label in ('Play selection', 'Add to queue', 'Play next', 'Play album', 'Play folder', 'Skipped tracks', 'Listening statistics'):
+                category = 'Playback'
+            elif 'playlist' in label.lower():
+                category = 'Playlists'
+            elif label in ('Rename', 'Open location', 'Export', 'Copy to device', 'Organize files into folders', 'Undo file organization'):
+                category = 'Files'
+            elif any(word in label.lower() for word in ('tag', 'metadata', 'artwork', 'cover', 'image', 'favorite')) or label == 'Undo database edit':
+                category = 'Tags and artwork'
+            else:
+                category = 'Backups and diagnostics'
+            action = groups[category].addAction(tr(label))
+            action.setData(label)
+            action.triggered.connect(lambda checked=False, fn=callback, name=label: invoke(name, fn))
+            self.command_actions.append(action)
             if needs_selection:
                 self.selection_actions.append(action)
+            if label in ('Play selection', 'Add to queue', 'Play next', 'Edit tags', 'Write pending tags',
+                         'Add to playlist', 'Rename', 'Open location', 'Track details', 'Favorite / remove favorite'):
+                self.context_menu.addAction(action)
+        edit_action = self.context_menu.addAction(tr('Edit tags'))
+        edit_action.triggered.connect(lambda: self.edit_tags() if not self.worker else None)
+        self.selection_actions.append(edit_action)
         self.tools_menu.addSeparator()
-        clear_action = self.tools_menu.addAction(tr('Clear entire library'))
+        palette = self.tools_menu.addAction(tr('Find a command'))
+        palette.triggered.connect(self.command_palette)
+        if hasattr(self, 'palette_shortcut'):
+            self.palette_shortcut.setEnabled(False)
+            self.palette_shortcut.deleteLater()
+        self.palette_shortcut = QShortcut(QKeySequence('Ctrl+K'), self)
+        self.palette_shortcut.activated.connect(self.command_palette)
+        clear_action = groups['Backups and diagnostics'].addAction(tr('Clear entire library'))
         clear_action.triggered.connect(lambda: self.guarded(self.clear_library_dialog))
         columns = self.menuBar().addMenu(tr('Columns'))
         for index, (_, label) in enumerate(COLUMNS):
@@ -107,7 +151,7 @@ class LibraryViews:
         self.column_actions = columns.actions()
         self.install_help_menu()
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.table.customContextMenuRequested.connect(lambda point: self.tools_menu.exec(self.table.viewport().mapToGlobal(point)))
+        self.table.customContextMenuRequested.connect(lambda point: self.context_menu.exec(self.table.viewport().mapToGlobal(point)))
         self.table.selectionModel().selectionChanged.connect(self.selection_actions_changed)
         self.selection_actions_changed()
 
@@ -355,8 +399,8 @@ class LibraryViews:
         table.setAlternatingRowColors(True)
         for i, row in enumerate(rows):
             for j, value in enumerate(row):
-                item = QTableWidgetItem(str(value or ''))
-                item.setToolTip(str(value or ''))
+                item = QTableWidgetItem(str('' if value is None else value))
+                item.setToolTip(str('' if value is None else value))
                 table.setItem(i, j, item)
         table.resizeColumnsToContents()
         table.horizontalHeader().setStretchLastSection(True)
@@ -380,8 +424,10 @@ class LibraryViews:
             table.selectRow(0)
         return dialog, table
 
-    def albums_dialog(self):
-        albums = self.library.albums()
+    def albums_dialog(self, albums=None):
+        if albums is None:
+            self.start(lambda cancel, progress: self.library.albums(cancel), self.albums_dialog, task_name='Albums')
+            return
         dialog = QDialog(self)
         dialog.setWindowTitle(tr('Albums'))
         dialog.resize(940, 600)
@@ -395,14 +441,22 @@ class LibraryViews:
         view.setIconSize(QSize(130, 130))
         view.setGridSize(QSize(185, 205))
         view.setWordWrap(True)
-        for album in albums:
-            item = QListWidgetItem(f"{album['album'] or tr('Unknown album')}\n{album['artist']}\n{album['tracks']} " + tr('tracks'))
-            item.setData(Qt.UserRole, album)
-            if album['artwork']:
-                item.setIcon(QIcon(str(self.store.cache / album['artwork'])))
-            else:
-                item.setIcon(self.windowIcon())
-            view.addItem(item)
+        pending_albums = iter(albums)
+        batch_timer = QTimer(dialog)
+        def append_batch():
+            for _ in range(40):
+                album = next(pending_albums, None)
+                if album is None:
+                    batch_timer.stop()
+                    return
+                item = QListWidgetItem(f"{album['album'] or tr('Unknown album')}\n{album['artist']}\n{album['tracks']} " + tr('tracks'))
+                item.setData(Qt.UserRole, album)
+                item.setIcon(QIcon(str(self.store.cache / album['artwork'])) if album['artwork'] else self.windowIcon())
+                item.setHidden(search.text().casefold() not in item.text().casefold())
+                view.addItem(item)
+        batch_timer.timeout.connect(append_batch)
+        batch_timer.start(0)
+        append_batch()
         def open_album(item):
             album = item.data(Qt.UserRole)
             # Album artist is part of identity: albums with the same title stay separate.

@@ -1,11 +1,13 @@
 # Music Catalog Manager — MSIX / Microsoft Store
 
-Aplikacja 0.7.0 (schemat bazy 3), pakiet **1.7.0.0**, x64. Windows 10 2004 (19041) lub nowszy / Windows 11. Python i Qt są dołączone; użytkownik nie musi ich instalować.
+Aplikacja 0.8.0 (schemat bazy 3), pakiet **1.8.0.0**, x64. Windows 10 2004 (19041) lub nowszy / Windows 11. Python i Qt są dołączone; użytkownik nie musi ich instalować.
+
+Bieżący pakiet 1.8.0.0 zawiera poprawki i siedem funkcji z audytu 30.11.2026. [Instrukcja](FEATURES-AUDIT-2026-11-30.md). Poprzedni pakiet 1.7.0.0 pozostaje archiwalny.
 
 ## Pliki
 
-- `MusicCatalogManager-1.7.0.0-x64-Store-unsigned.msix` — do przesłania w sekcji Packages zgłoszenia w Partner Center. Nie zawiera podpisu testowego. Microsoft Store podpisuje pakiet podczas obsługi zgłoszenia.
-- `MusicCatalogManager-1.7.0.0-x64-Test-signed.msix` — do lokalnych testów, podpisany istniejącym certyfikatem z magazynu CurrentUser/My.
+- `MusicCatalogManager-1.8.0.0-x64-Store-unsigned.msix` — do przesłania w sekcji Packages zgłoszenia w Partner Center. Nie zawiera podpisu testowego. Microsoft Store podpisuje pakiet podczas obsługi zgłoszenia.
+- `MusicCatalogManager-1.8.0.0-x64-Test-signed.msix` — do lokalnych testów, podpisany istniejącym certyfikatem z magazynu CurrentUser/My.
 - `MusicCatalogManager-Test-Public.cer` — wyłącznie publiczny certyfikat do ustanowienia zaufania na komputerze testowym. Klucz prywatny nie jest eksportowany.
 - `AppxManifest.xml`, `SHA256SUMS.txt`, `build-result.json` — manifest, sumy plików i wynik budowania.
 
@@ -18,20 +20,20 @@ Oba MSIX mają tę samą tożsamość i zawartość aplikacji. Pakiet testowy mo
 | Name | `MarekZettel-zetmar.MusicCatalogManager` |
 | Publisher | `CN=15A53D32-C868-48EE-B700-5DBB5449CA1B` |
 | PublisherDisplayName | `Marek Zettel - zetmar` |
-| Version | `1.7.0.0` |
+| Version | `1.8.0.0` |
 | PFN | `MarekZettel-zetmar.MusicCatalogManager_411qrz2m02jw4` |
 | Store ID | `9P44BDRDZFJX` |
 | App ID | `MusicCatalogManager` |
 | AUMID | `MarekZettel-zetmar.MusicCatalogManager_411qrz2m02jw4!MusicCatalogManager` |
 
-Pierwszy człon wersji pakietu jest większy od zera, a czwarty wynosi zero, zgodnie z wymaganiami numerowania Store. Wersja aplikacji w jej interfejsie wynosi 0.7.0. Przed kolejnym zgłoszeniem ustaw numer wyższy od wcześniej przesłanych pakietów. Końcowe spacje z przekazanych danych zostały usunięte. PFN i SID są wyliczane przez Windows, nie wpisuje się ich jako oddzielnych pól manifestu. Adres opublikowanej karty i deep link należy potwierdzić po uruchomieniu produktu w Store.
+Pierwszy człon wersji pakietu jest większy od zera, a czwarty wynosi zero, zgodnie z wymaganiami numerowania Store. Wersja aplikacji w jej interfejsie wynosi 0.8.0. Przed kolejnym zgłoszeniem ustaw numer wyższy od wcześniej przesłanych pakietów. Końcowe spacje z przekazanych danych zostały usunięte. PFN i SID są wyliczane przez Windows, nie wpisuje się ich jako oddzielnych pól manifestu. Adres opublikowanej karty i deep link należy potwierdzić po uruchomieniu produktu w Store.
 
 ## Instalacja testowa
 
 Na tym komputerze pasujący certyfikat jest już zaufany. Otwórz PowerShell w folderze pakietów:
 
 ```powershell
-Add-AppxPackage -Path .\MusicCatalogManager-1.7.0.0-x64-Test-signed.msix
+Add-AppxPackage -Path .\MusicCatalogManager-1.8.0.0-x64-Test-signed.msix
 ```
 
 Uruchom aplikację z menu Start. Na innym komputerze testowym najpierw zaufaj publicznemu certyfikatowi — PowerShell jako administrator:

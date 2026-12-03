@@ -83,6 +83,8 @@ class Store:
         self.cache.mkdir(exist_ok=True)
         self.path = self.profile / 'library.sqlite'
         self.migrate()
+        from music_catalog_manager.services.playlist_revisions import retire_legacy
+        retire_legacy(self)
 
     @contextmanager
     def connection(self):
